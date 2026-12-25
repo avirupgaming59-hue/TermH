@@ -10,11 +10,9 @@ if [ -n "${TERMH_INIT_DONE:-}" ]; then
 fi
 TERMH_INIT_DONE=1
 
-case ":${PATH:-}:" in
-    *":$HOME/.termh/bin:"*) ;;
-    *) PATH="$HOME/.termh/bin${PATH:+:$PATH}"; export PATH ;;
-esac
-
-if [ -x "$HOME/.termh/bin/termh" ]; then
-    "$HOME/.termh/bin/termh" --show 2>/dev/null || :
+if [ -r "$HOME/.termh/bin/termh" ]; then
+    termh() {
+        bash "$HOME/.termh/bin/termh" "$@"
+    }
+    termh --show 2>/dev/null || :
 fi
