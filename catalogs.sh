@@ -76,7 +76,11 @@ termh_ensure_google_tree() {
     apache_sha="$(jq -r '.[] | select(.name == "apache") | .sha' "$root_tmp" | head -n 1)"
     ufl_sha="$(jq -r '.[] | select(.name == "ufl") | .sha' "$root_tmp" | head -n 1)"
     for sha in "$ofl_sha" "$apache_sha" "$ufl_sha"; do
-        if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}
+        if ! printf '%s' "$sha" | grep -Eq '^[[:xdigit:]]{40}$'; then
+            printf 'Google Fonts catalog root যাচাই করা যায়নি।\n'
+            return 1
+        fi
+    done
     termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$ofl_sha?recursive=1" "$ofl_tmp" || return 1
     termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$apache_sha?recursive=1" "$apache_tmp" || return 1
     termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$ufl_sha?recursive=1" "$ufl_tmp" || return 1
