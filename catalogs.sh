@@ -139,8 +139,7 @@ termh_ensure_google_catalog() {
 }
 
 termh_refresh_catalogs() {
-    rm -f "$TERMH_CATALOG_DIR/nerd-tree.json" "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$TERMH_CATALOG_DIR/nerd-ref" \
-        "$TERMH_CATALOG_DIR/google-tree.json" "$TERMH_CATALOG_DIR/google-tree-sha" \
+    rm -f "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$TERMH_CATALOG_DIR/nerd-ref" \
         "$TERMH_CATALOG_DIR/google-families.tsv" "$TERMH_CATALOG_DIR/google-metadata.json"
     printf 'The font catalog cache has been cleared. It will reload when opened.\n'
 }
