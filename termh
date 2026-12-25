@@ -20,10 +20,17 @@ read_value() {
 }
 
 clean_name() {
-    printf '%s' "$1" |
+    local cleaned
+    cleaned="$(printf '%s' "$1" |
         sed 's/\x1b\[[0-9;]*[[:alpha:]]//g' |
-        tr -d '\000-\037\177' |
-        cut -c1-32
+        tr -d '\000-\037\177')"
+    printf '%s' "$cleaned" |
+        LC_CTYPE="${LC_CTYPE:-${LANG:-C.UTF-8}}" awk '
+            {
+                if (length($0) > 32) $0 = substr($0, 1, 32)
+                printf "%s", $0
+            }
+        '
 }
 
 pause() {
@@ -93,6 +100,7 @@ if [ -r "$APP_DIR/banner.sh" ]; then
     . "$APP_DIR/banner.sh"
 fi
 
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 arg=""
 if [ "$#" -gt 0 ]; then
     arg="$1"
@@ -116,3 +124,4 @@ case "$arg" in
         main_menu
         ;;
 esac
+fi
