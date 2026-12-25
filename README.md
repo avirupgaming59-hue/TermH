@@ -1,82 +1,89 @@
-# TermH — Termux Banner & Font Catalog
+# TermH — Termux Font Catalog and Custom Banner Builder
 
-TermH is a lightweight Bash-based banner manager for Termux. It supports Bash and Zsh interactive shells, installs only the font/design selected by the user, and does not run any background service.
+TermH is a lightweight Bash tool for Termux. It provides online font catalogs and a banner builder in which every visual setting is chosen by the user. It does not use pre-made banner templates or downloaded executable binaries.
 
-## Install
+## Install or update
 
 Run inside Termux:
 
-\`\`\`bash
+```bash
 curl -fsSL https://raw.githubusercontent.com/avirupgaming59-hue/TermH/main/install.sh | bash
-\`\`\`
+```
 
-The installer adds a marked TermH block to \`.bashrc\` and \`.zshrc\`, saving a timestamped backup before changing either file. It does not replace existing shell configuration.
+The installer saves timestamped backups before adding its marked startup block to .bashrc and .zshrc. It does not replace existing shell configuration. TermH shell scripts are launched through the Bash interpreter; they are not compiled executables.
 
 ## Main menu
 
-\`\`\`text
+```text
 [1] Set your name
-[2] Style
-[3] Fonts (Nerd Fonts + Google Fonts)
-[4] Banner Designs (4,000+ presets)
+[2] Font Catalogs
+[3] Build / Customize Banner
+[4] Preview Banner
 [5] Quit
-\`\`\`
+```
 
 ## Font catalogs
 
-**Nerd Fonts:** the catalog is generated from the official Nerd Fonts release tree. It detects all available \`NerdFontMono-Regular.ttf\` families instead of keeping a manually maintained ten-font list.
+Both font catalogs use numbered pages containing **50 entries per page**. The browser shows the current page, total page count, visible entry range, and total number of matching results. Use n for the next page, p for the previous page, s to search, or enter an item number to install it.
 
-**Google Fonts:** the catalog indexes the official \`ofl\`, \`apache\`, and \`ufl\` family collections (2,000+ family entries). The catalog is searchable and paginated. For terminal use, TermH installs only entries whose upstream metadata explicitly declares \`MONOSPACE\`; proportional fonts are refused because they can break fixed-width terminal alignment.
+| Catalog | Current family count | Page layout |
+|---|---:|---|
+| Nerd Fonts Mono families | 51 | 50 on page 1; 1 on page 2 |
+| Google Fonts families | 2,000+ | 50 per page |
 
-Only the selected TTF is downloaded. Font binaries are not bundled in this repository. TermH checks the downloaded file signature and backs up the original \`~/.termux/font.ttf\` before the first replacement. Restart Termux completely to apply a new terminal font.
+Counts are built from upstream repository indexes and may change as the upstream catalogs are updated.
 
-The first catalog use downloads and caches a JSON tree index under \`~/.termh/catalogs/\`. \`jq\` is requested and installed through Termux \`pkg\` only when the user opens a catalog and \`jq\` is missing. The Google Fonts tree index is several MB; it is not downloaded during basic installation.
+**Nerd Fonts:** TermH reads the official Nerd Fonts release tree and lists families that have a NerdFontMono-Regular.ttf file.
 
-## Banner designs
+**Google Fonts:** TermH indexes the official ofl, apache, and ufl family collections. For terminal use, it installs only fonts whose metadata declares the MONOSPACE category. Other proportional families remain visible in the catalog but are not installed, because proportional fonts can break terminal column alignment.
 
-TermH indexes FIGlet \`.flf\` designs from three public collections:
+Only the selected font file is downloaded. Font files are not bundled with TermH. Downloads are checked for a valid TTF/OTF signature and a maximum size of 32 MB. The original ~/.termux/font.ttf is backed up before the first replacement. Fully close and reopen Termux to apply the selected font.
 
-- \`xero/figlet-fonts\`
-- \`phracker/figlet-fonts\`
-- \`PhMajerus/FIGfonts\`
+The first catalog visit downloads and caches the upstream index under ~/.termh/catalogs/. jq is installed through Termux pkg only when a user opens a catalog and jq is missing. The Google Fonts index is several MB; it is not downloaded during basic installation.
 
-The catalog currently contains about 672 source design files. Six colour presets are generated for each entry, giving 4,032 selectable design/colour combinations before duplicate names across sources are considered. Search and page navigation are included. The `.flf` designs are downloaded as plain-text data files and parsed locally with AWK.
+## User-controlled banner builder
 
-Only the chosen \`.flf\` is downloaded. TermH checks the FIGlet file header before activating it. The \`figlet\` renderer is installed from Termux packages only when the user chooses a banner design and confirms the installation.
+TermH does **not** include a gallery of pre-designed banners. It does not ship FIGlet design files, fixed banner templates, or preset design-and-colour combinations.
 
-## Safety and privacy
+The user builds the banner from individual settings:
 
-- Download destinations are built internally from a fixed list of upstream repositories. The interface never asks the user to paste or edit a download URL.
-- This is open-source software: users with access to the local files can inspect or modify its source. A URL cannot be made cryptographically secret or impossible for the device owner to edit.
-- Downloaded font and FIGlet files are treated as data, not executed as scripts.
-- Failed or invalid font downloads do not replace the current font.
-- Existing \`.bashrc\` and \`.zshrc\` content outside TermH's marked block is preserved.
-- No root, Shizuku, Python, Node.js, FIGlet executable, or background daemon is required. TTF font files are binary font assets for Termux to load; they are not executable programs.
+- Top and bottom border patterns (each is independently entered)
+- Left and right border characters
+- Banner width from 20 to 100 columns
+- Left, center, or right text alignment
+- Any ANSI 256-colour code from 0 to 255
+- Optional header, subtitle, and two additional text lines
+- Optional shell information and date/time
+
+Preview the result, adjust any setting, and choose **Save and enable banner**. The saved configuration is rendered in each new interactive Bash or Zsh session. If no custom banner has been enabled, TermH does not display a pre-made design.
+
+The renderer uses the AWK interpreter available in the Termux environment. It does not install or launch FIGlet, native executables, or any downloaded binary program.
+
+## Download URL handling
+
+The menu displays catalog names, not download URLs. Download locations are constructed internally from fixed upstream providers and cannot be entered through the menu. TermH is open-source, so a device owner can still inspect or edit local source files; an open-source local program cannot make its URLs cryptographically secret from its owner.
 
 ## Commands
 
-\`\`\`bash
+```bash
 termh                       # open setup menu
-termh --show                # preview the current banner
+termh --show                # display the enabled custom banner
 termh --version             # show version
-termh --refresh-catalogs    # clear catalog cache; it will be refreshed next use
+termh --refresh-catalogs    # clear cached font indexes
 bash ~/.termh/uninstall.sh  # uninstall TermH
-\`\`\`
+```
 
 ## Uninstall
 
-\`\`\`bash
+```bash
 bash ~/.termh/uninstall.sh
-\`\`\`
+```
 
-Uninstall removes only TermH's startup blocks and installed program scripts. It keeps the user's saved configuration, downloaded font, original-font backup, and selected banner design.
+The uninstaller removes TermH startup hooks and installed program scripts. It preserves the user's saved banner configuration, font choice, downloaded font, and original-font backup.
 
-## Upstream sources and licences
+## Upstream sources and licenses
 
-- [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts) — each font retains its upstream licence.
-- [Google Fonts](https://github.com/google/fonts) — family folders include their corresponding OFL, Apache, or UFL licence files.
-- [Xero FIGlet fonts](https://github.com/xero/figlet-fonts)
-- [Phracker FIGlet fonts](https://github.com/phracker/figlet-fonts)
-- [PhMajerus FIGfonts](https://github.com/PhMajerus/FIGfonts)
+- Nerd Fonts: https://github.com/ryanoasis/nerd-fonts
+- Google Fonts: https://github.com/google/fonts
 
-Review each upstream repository and its font-specific licence before redistributing downloaded files.
+Downloaded font files retain their upstream licenses. Review the license in the selected upstream family directory before redistribution.
