@@ -222,10 +222,9 @@ termh_install_nerd_font() {
     # then Regular styles, and finally any TTF/OTF in the selected family archive.
     entry="$(tar -tJf "$archive" 2>/dev/null | awk '
         {
-            base=$0
-            sub(/^.*\\//, "", base)
-            name=tolower(base)
-            if (name !~ /\\.(ttf|otf)$/) next
+            count=split($0, parts, "/")
+            name=tolower(parts[count])
+            if (name !~ /[.](ttf|otf)$/) next
             score=99
             if (name ~ /nerdfontmono.*regular|regular.*nerdfontmono/) score=1
             else if (name ~ /nfm.*regular|regular.*nfm/) score=2
@@ -239,7 +238,7 @@ termh_install_nerd_font() {
     ')"
     if [ -z "$entry" ]; then
         rm -f "$archive" "$font_tmp"
-        printf 'No usable TTF/OTF font file was found inside this family archive.\\n'
+        printf '%s\n' 'No usable TTF/OTF font file was found inside this family archive.'
         return 1
     fi
     printf 'Extracting Mono Regular font...\n'
