@@ -43,8 +43,7 @@ cp "$STAGE/init.sh" "$APP_DIR/init.sh"
 cp "$STAGE/uninstall.sh" "$APP_DIR/uninstall.sh"
 cp "$STAGE/catalogs.sh" "$APP_DIR/catalogs.sh"
 cp "$STAGE/banner.sh" "$APP_DIR/banner.sh"
-chmod 600 "$APP_DIR/bin/termh" "$APP_DIR/init.sh" "$APP_DIR/catalogs.sh" "$APP_DIR/banner.sh"
-chmod 700 "$APP_DIR/uninstall.sh"
+chmod 600 "$APP_DIR/bin/termh" "$APP_DIR/init.sh" "$APP_DIR/catalogs.sh" "$APP_DIR/banner.sh" "$APP_DIR/uninstall.sh"
 
 add_hook() {
     rc_file="$1"
