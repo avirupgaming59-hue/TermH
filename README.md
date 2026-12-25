@@ -40,7 +40,7 @@ TermH indexes FIGlet \`.flf\` designs from three public collections:
 - \`phracker/figlet-fonts\`
 - \`PhMajerus/FIGfonts\`
 
-The catalog currently contains about 672 source design files. Six colour presets are generated for each entry, giving 4,032 selectable design/colour combinations before duplicate names across sources are considered. Search and page navigation are included.
+The catalog currently contains about 672 source design files. Six colour presets are generated for each entry, giving 4,032 selectable design/colour combinations before duplicate names across sources are considered. Search and page navigation are included. The `.flf` designs are downloaded as plain-text data files and parsed locally with AWK.
 
 Only the chosen \`.flf\` is downloaded. TermH checks the FIGlet file header before activating it. The \`figlet\` renderer is installed from Termux packages only when the user chooses a banner design and confirms the installation.
 
@@ -51,7 +51,7 @@ Only the chosen \`.flf\` is downloaded. TermH checks the FIGlet file header befo
 - Downloaded font and FIGlet files are treated as data, not executed as scripts.
 - Failed or invalid font downloads do not replace the current font.
 - Existing \`.bashrc\` and \`.zshrc\` content outside TermH's marked block is preserved.
-- No root, Shizuku, Python, Node.js, or background daemon is required.
+- No root, Shizuku, Python, Node.js, FIGlet executable, or background daemon is required. TTF font files are binary font assets for Termux to load; they are not executable programs.
 
 ## Commands
 
