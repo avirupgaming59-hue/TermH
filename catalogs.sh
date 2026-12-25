@@ -58,23 +58,35 @@ termh_ensure_nerd_tree() {
 
 termh_ensure_google_tree() {
     local root_tmp="$TERMH_CATALOG_DIR/tmp/google-root.json"
-    local tree_tmp="$TERMH_CATALOG_DIR/tmp/google-tree.json"
-    local sha
-    if [ -s "$TERMH_CATALOG_DIR/google-tree.json" ]; then return 0; fi
-    printf 'Google Fonts catalog আনা হচ্ছে (প্রথমবার প্রায় কয়েক MB)...\n'
+    local ofl_tmp="$TERMH_CATALOG_DIR/tmp/google-ofl.json"
+    local apache_tmp="$TERMH_CATALOG_DIR/tmp/google-apache.json"
+    local ufl_tmp="$TERMH_CATALOG_DIR/tmp/google-ufl.json"
+    local merged_tmp="$TERMH_CATALOG_DIR/tmp/google-tree.json"
+    local ofl_sha apache_sha ufl_sha
+    if [ -s "$TERMH_CATALOG_DIR/google-tree.json" ] &&
+       jq -e '.ofl | type == "array"' "$TERMH_CATALOG_DIR/google-tree.json" >/dev/null 2>&1; then
+        return 0
+    fi
+    rm -f "$TERMH_CATALOG_DIR/google-tree.json"
+    printf 'Google Fonts catalog আনা হচ্ছে (প্রথমবার কয়েক MB)...\n'
     if ! termh_api_download 'https://api.github.com/repos/google/fonts/contents?ref=main' "$root_tmp"; then
         printf 'Google Fonts repository info পাওয়া যায়নি।\n'; return 1
     fi
-    sha="$(jq -r '.[] | select(.name == "ofl") | .sha' "$root_tmp" | head -n 1)"
-    case "$sha" in [0-9a-f][0-9a-f]*) ;; *) printf 'Google Fonts catalog root যাচাই করা যায়নি।\n'; return 1 ;; esac
-    if ! termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$sha?recursive=1" "$tree_tmp"; then
-        printf 'Google Fonts catalog download ব্যর্থ হয়েছে।\n'; return 1
-    fi
-    jq -e '.tree | type == "array"' "$tree_tmp" >/dev/null 2>&1 || {
-        printf 'Google Fonts catalog data সঠিক নয়।\n'; return 1;
-    }
-    mv "$tree_tmp" "$TERMH_CATALOG_DIR/google-tree.json"
-    printf '%s\n' "$sha" > "$TERMH_CATALOG_DIR/google-tree-sha"
+    ofl_sha="$(jq -r '.[] | select(.name == "ofl") | .sha' "$root_tmp" | head -n 1)"
+    apache_sha="$(jq -r '.[] | select(.name == "apache") | .sha' "$root_tmp" | head -n 1)"
+    ufl_sha="$(jq -r '.[] | select(.name == "ufl") | .sha' "$root_tmp" | head -n 1)"
+    case "$ofl_sha:$apache_sha:$ufl_sha" in
+        *[!0-9a-f:]*|::*|:*:) printf 'Google Fonts catalog root যাচাই করা যায়নি।\n'; return 1 ;;
+    esac
+    termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$ofl_sha?recursive=1" "$ofl_tmp" || return 1
+    termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$apache_sha?recursive=1" "$apache_tmp" || return 1
+    termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$ufl_sha?recursive=1" "$ufl_tmp" || return 1
+    jq -e '.tree | type == "array"' "$ofl_tmp" >/dev/null 2>&1 || return 1
+    jq -e '.tree | type == "array"' "$apache_tmp" >/dev/null 2>&1 || return 1
+    jq -e '.tree | type == "array"' "$ufl_tmp" >/dev/null 2>&1 || return 1
+    jq -n --slurpfile ofl "$ofl_tmp" --slurpfile apache "$apache_tmp" --slurpfile ufl "$ufl_tmp" \
+        '{ofl:$ofl[0].tree, apache:$apache[0].tree, ufl:$ufl[0].tree}' > "$merged_tmp" || return 1
+    mv "$merged_tmp" "$TERMH_CATALOG_DIR/google-tree.json"
 }
 
 termh_ensure_design_catalogs() {
@@ -160,10 +172,13 @@ termh_install_nerd_font() {
 }
 
 termh_install_google_font() {
-    local slug="$1"
-    local meta="$TERMH_CATALOG_DIR/tmp/google-meta.pb"
-    local filename path label encoded url
-    url="https://raw.githubusercontent.com/google/fonts/main/ofl/$slug/METADATA.pb"
+    local entry="$1" folder slug meta filename path label encoded url
+    folder="$(printf '%s' "$entry" | cut -d: -f1)"
+    slug="$(printf '%s' "$entry" | cut -d: -f2-)"
+    case "$folder" in ofl|apache|ufl) ;; *) printf 'Google Fonts source বৈধ নয়।\n'; return 1 ;; esac
+    case "$slug" in ""|*/*|*..*|*[!a-z0-9-]*) printf 'Google Fonts family ID বৈধ নয়।\n'; return 1 ;; esac
+    meta="$TERMH_CATALOG_DIR/tmp/google-meta.pb"
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/METADATA.pb"
     if ! termh_api_download "$url" "$meta"; then printf 'এই Google Fonts family metadata পাওয়া যায়নি।\n'; return 1; fi
     if ! grep -Eq '^category: "MONOSPACE"$' "$meta"; then
         printf 'এই font MONOSPACE নয়। Terminal layout ঠিক রাখতে এটি ইনস্টল করা হয়নি।\n'
@@ -180,8 +195,8 @@ termh_install_google_font() {
         filename="$(sed -n 's/^[[:space:]]*filename: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
     fi
     if [ -z "$filename" ]; then printf 'এই family-তে downloadable TTF পাওয়া যায়নি।\n'; return 1; fi
-    path="$(jq -r --arg slug "$slug" --arg filename "$filename" '
-        [.tree[] | select(.type == "blob"
+    path="$(jq -r --arg folder "$folder" --arg slug "$slug" --arg filename "$filename" '
+        [ .[$folder][] | select(.type == "blob"
           and (.path | startswith($slug + "/"))
           and ((.path | split("/") | last) == $filename)) | .path]
         | .[0] // empty
@@ -190,7 +205,7 @@ termh_install_google_font() {
     label="$(sed -n 's/^name: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
     [ -n "$label" ] || label="$slug"
     encoded="$(printf '%s' "$path" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
-    url="https://raw.githubusercontent.com/google/fonts/main/ofl/$encoded"
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$encoded"
     termh_install_font_url "$url" "$label" "Google Fonts"
 }
 
@@ -210,11 +225,14 @@ termh_catalog_build_fonts() {
             ;;
         google)
             termh_ensure_google_tree || return 1
-            jq -r '
-                [.tree[] | select(.type == "blob" and (.path | endswith("/METADATA.pb")))
-                  | (.path | split("/")[0])]
-                | unique | .[] | [., .] | @tsv
-            ' "$TERMH_CATALOG_DIR/google-tree.json" > "$out"
+            {
+                jq -r '.ofl[] | select(.type == "blob" and (.path | endswith("/METADATA.pb")))
+                    | (.path | split("/")[0]) | ["ofl:" + ., .] | @tsv' "$TERMH_CATALOG_DIR/google-tree.json"
+                jq -r '.apache[] | select(.type == "blob" and (.path | endswith("/METADATA.pb")))
+                    | (.path | split("/")[0]) | ["apache:" + ., .] | @tsv' "$TERMH_CATALOG_DIR/google-tree.json"
+                jq -r '.ufl[] | select(.type == "blob" and (.path | endswith("/METADATA.pb")))
+                    | (.path | split("/")[0]) | ["ufl:" + ., .] | @tsv' "$TERMH_CATALOG_DIR/google-tree.json"
+            } | sort -f -k2,2 > "$out"
             ;;
         *) return 1 ;;
     esac
