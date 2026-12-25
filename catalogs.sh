@@ -28,7 +28,7 @@ termh_catalog_require_jq() {
 termh_download_url() {
     local url="$1" output="$2"
     if command -v curl >/dev/null 2>&1; then
-        curl --globoff -A 'TermH-Termux/1.3' -fL --retry 2 --connect-timeout 20 --max-time 300 --silent --show-error "$url" -o "$output"
+        curl --globoff -A 'TermH-Termux/1.3.2' -fL --retry 2 --connect-timeout 20 --max-time 300 --silent --show-error "$url" -o "$output"
     else
         wget -q --timeout=45 -O "$output" "$url"
     fi
