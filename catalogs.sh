@@ -28,7 +28,7 @@ termh_catalog_require_jq() {
 termh_download_url() {
     local url="$1" output="$2"
     if command -v curl >/dev/null 2>&1; then
-        curl --globoff -A 'TermH-Termux/1.3.2' -fL --retry 2 --connect-timeout 20 --max-time 300 --silent --show-error "$url" -o "$output"
+        curl --globoff -A 'TermH-Termux/1.4.0' -fL --retry 2 --connect-timeout 20 --max-time 300 --silent --show-error "$url" -o "$output"
     else
         wget -q --timeout=45 -O "$output" "$url"
     fi
@@ -191,6 +191,30 @@ termh_install_font_url() {
     return "$status"
 }
 
+termh_select_nerd_font_entry() {
+    local archive="$1"
+    tar -tJf "$archive" 2>/dev/null | awk '
+        {
+            count = split($0, parts, "/")
+            name = tolower(parts[count])
+            if (name !~ /[.](ttf|otf)$/) next
+            score = 99
+            if (name ~ /nerdfontmono.*regular|regular.*nerdfontmono/) score = 1
+            else if (name ~ /nfm.*regular|regular.*nfm/) score = 2
+            else if (name ~ /mono.*regular|regular.*mono/) score = 3
+            else if (name ~ /nerdfontmono|nfm/) score = 4
+            else if (name ~ /mono/) score = 5
+            if (score < best) {
+                best = score
+                selected = $0
+            }
+        }
+        END {
+            if (selected != "") print selected
+        }
+    '
+}
+
 termh_install_nerd_font() {
     local family="$1" ref label url archive font_tmp entry size status
     case "$family" in ""|*[!A-Za-z0-9._+-]*) printf 'Invalid Nerd Fonts family ID.\n'; return 1 ;; esac
@@ -217,25 +241,9 @@ termh_install_nerd_font() {
         printf 'The font archive is unexpectedly large. Installation was cancelled.\n'
         return 1
     fi
-    # Select a usable font by inspecting the archive instead of assuming one filename.
-    # Prefer explicit Nerd Font Mono Regular files, then other Mono Regular names,
-    # then Regular styles, and finally any TTF/OTF in the selected family archive.
-    entry="$(tar -tJf "$archive" 2>/dev/null | awk '
-        {
-            count=split($0, parts, "/")
-            name=tolower(parts[count])
-            if (name !~ /[.](ttf|otf)$/) next
-            score=99
-            if (name ~ /nerdfontmono.*regular|regular.*nerdfontmono/) score=1
-            else if (name ~ /nfm.*regular|regular.*nfm/) score=2
-            else if (name ~ /mono.*regular|regular.*mono/) score=3
-            else if (name ~ /regular/) score=4
-            else if (name ~ /mono/) score=5
-            else score=6
-            if (score < best) { best=score; selected=$0 }
-        }
-        END { if (selected != "") print selected }
-    ')"
+    # Choose only files whose names identify the Nerd Font Mono variant.
+    # This prevents accidentally installing a proportional/wide-glyph variant.
+    entry="$(termh_select_nerd_font_entry "$archive")"
     if [ -z "$entry" ]; then
         rm -f "$archive" "$font_tmp"
         printf '%s\n' 'No usable TTF/OTF font file was found inside this family archive.'
@@ -274,10 +282,25 @@ termh_install_google_font() {
         return 1
     fi
     filename="$(awk -F '"' '
-        /^fonts \{/ { inside=1; style=""; weight="" }
-        inside && /style: "normal"/ { style="normal" }
-        inside && /weight: 400/ { weight="400" }
-        inside && /filename: "/ && style=="normal" && weight=="400" { print $2; exit }
+        /^[[:space:]]*fonts[[:space:]]*\{/ {
+            in_font=1
+            style=""
+            weight=""
+            file=""
+            next
+        }
+        in_font {
+            if (/style: "normal"/) style=1
+            if (/weight: 400/) weight=1
+            if (/filename: "/) file=$2
+            if (/^[[:space:]]*}/) {
+                if (style && weight && file != "") {
+                    print file
+                    exit
+                }
+                in_font=0
+            }
+        }
     ' "$meta")"
     if [ -z "$filename" ]; then
         filename="$(sed -n 's/^[[:space:]]*filename: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
@@ -288,7 +311,7 @@ termh_install_google_font() {
     fi
     label="$(sed -n 's/^name: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
     [ -n "$label" ] || label="$slug"
-    filename="$(printf '%s' "$filename" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
+    filename="$(printf '%s' "$filename" | jq -sRr '@uri')"
     url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/$filename"
     if termh_install_font_url "$url" "$label" "Google Fonts"; then
         return 0
@@ -362,9 +385,12 @@ termh_browse_file() {
                 page=1
                 ;;
             *)
-                case "$command" in *[!0-9]*|'') printf 'Invalid selection.\n'; continue ;; esac
+                case "$command" in
+                    [1-9]|[1-4][0-9]|50) ;;
+                    *) printf 'Enter a page number from 1 to 50.\n'; continue ;;
+                esac
                 selected=$(( (page - 1) * TERMH_PAGE_SIZE + command ))
-                if [ "$command" -lt 1 ] || [ "$command" -gt "$TERMH_PAGE_SIZE" ] || [ "$selected" -gt "$total" ]; then
+                if [ "$selected" -gt "$total" ]; then
                     printf 'That number is not on this page.\n'
                     continue
                 fi
