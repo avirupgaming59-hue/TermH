@@ -148,10 +148,10 @@ fi
 
 case "$arg" in
     --show) show_banner ;;
-    --version) printf 'TermH 1.1.0\n' ;;
+    --version) printf 'TermH 1.2.0\n' ;;
     --refresh-catalogs) termh_catalog_tools && termh_refresh_catalogs ;;
     --help)
-        printf 'TermH 1.1.0 — Termux banner setup\n\n'
+        printf 'TermH 1.2.0 — Termux banner setup\n\n'
         printf 'Usage: termh [--show|--version|--refresh-catalogs|--help]\n'
         ;;
     *) main_menu ;;
