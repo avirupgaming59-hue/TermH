@@ -132,13 +132,17 @@ termh_font_magic_ok() {
 
 termh_install_font_url() {
     local url="$1" label="$2" provider="$3"
-    local tmp target backup
+    local tmp target backup size
     tmp="$(mktemp "$TERMH_CATALOG_DIR/tmp/font.XXXXXX")" || return 1
     target="$HOME/.termux/font.ttf"
     backup="$HOME/.termh/backups/font.ttf.original"
     printf '\n%s ডাউনলোড হচ্ছে...\n' "$label"
     if ! termh_api_download "$url" "$tmp"; then
         rm -f "$tmp"; printf 'ডাউনলোড ব্যর্থ; আগের font অপরিবর্তিত আছে।\n'; return 1
+    fi
+    size="$(wc -c < "$tmp" | tr -d '[:space:]')"
+    if [ "${size:-0}" -gt 33554432 ]; then
+        rm -f "$tmp"; printf 'Font file 32 MB-এর বেশি; ইনস্টল বাতিল।\n'; return 1
     fi
     if ! termh_font_magic_ok "$tmp"; then
         rm -f "$tmp"; printf 'ফাইলটি বৈধ TTF/OTF নয়; ইনস্টল বাতিল।\n'; return 1
@@ -449,7 +453,7 @@ termh_render_figlet() {
 }
 
 termh_install_design() {
-    local id="$1" provider file url tmp target label palette encoded_file
+    local id="$1" provider file url tmp target label palette encoded_file size
     provider="$(printf '%s' "$id" | cut -d: -f1)"
     file="$(printf '%s' "$id" | cut -d: -f2 | cut -d'|' -f1)"
     palette="$(printf '%s' "$id" | awk -F '|' '{print $2}')"
@@ -476,6 +480,10 @@ termh_install_design() {
     printf '\nDesign "%s" download হচ্ছে...\n' "$(printf '%s' "$file" | sed 's/\.flf$//')"
     if ! termh_api_download "$url" "$tmp"; then
         rm -f "$tmp"; printf 'Design download ব্যর্থ হয়েছে। আগের design অপরিবর্তিত আছে।\n'; return 1
+    fi
+    size="$(wc -c < "$tmp" | tr -d '[:space:]')"
+    if [ "${size:-0}" -gt 1048576 ]; then
+        rm -f "$tmp"; printf 'Design file 1 MB-এর বেশি; ইনস্টল বাতিল।\n'; return 1
     fi
     if ! head -n 1 "$tmp" | grep -q '^flf2a'; then
         rm -f "$tmp"; printf 'ডাউনলোড করা ফাইলটি FIGlet font নয়।\n'; return 1
