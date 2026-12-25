@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# TermH — lightweight interactive Termux banner manager.
+set -u
+
+APP_DIR="${HOME}/.termh"
+CONFIG_DIR="${HOME}/.config/termh"
+FONT_VERSION="v3.5.1"
+RESET=$'\033[0m'
+
+ensure_config() {
+    mkdir -p "$CONFIG_DIR" "$APP_DIR/tmp" "$APP_DIR/backups"
+}
+
+read_value() {
+    local file="$1" value=""
+    if [ -r "$file" ]; then
+        IFS= read -r value < "$file" || true
+    fi
+    printf '%s' "$value"
+}
+
+clean_name() {
+    # Remove terminal control sequences; never evaluate or source user input.
+    printf '%s' "$1" | sed 's/\x1b\[[0-9;]*[[:alpha:]]//g' | tr -d '\000-\037\177' | cut -c1-32
+}
+
+style_code() {
+    case "${1:-1}" in
+        2) printf '82' ;;
+        3) printf '213' ;;
+        4) printf '39' ;;
+        5) printf '208' ;;
+        6) printf '250' ;;
+        *) printf '51' ;;
+    esac
+}
+
+style_name() {
+    case "${1:-1}" in
+        2) printf 'Matrix Green' ;;
+        3) printf 'Neon Magenta' ;;
+        4) printf 'Ice Blue' ;;
+        5) printf 'Amber Glow' ;;
+        6) printf 'Monochrome' ;;
+        *) printf 'Neon Cyan' ;;
+    esac
+}
+
+show_banner() {
+    local name style color shell_name
+    name="$(clean_name "$(read_value "$CONFIG_DIR/name")")"
+    [ -n "$name" ] || name="${USER:-Termux}"
+    style="$(read_value "$CONFIG_DIR/style")"
+    [ -n "$style" ] || style=1
+    color="$(style_code "$style")"
+    shell_name="${SHELL##*/}"
+    [ -n "$shell_name" ] || shell_name="shell"
+
+    printf '\033[38;5;%sm' "$color"
+    printf '   +------------------------------------------+\n'
+    printf '   |  T E R M H   /   T E R M U X              |\n'
+    printf '   +------------------------------------------+\n'
+    printf '      Welcome, %s\n' "$name"
+    printf '      Shell: %s   Style: %s\n' "$shell_name" "$(style_name "$style")"
+    printf '   +------------------------------------------+\n'
+    printf '%s\n' "$RESET"
+}
+
+pause() {
+    printf '\n'
+    read -r -p 'Enter চাপুন...' _ || true
+}
+
+set_name() {
+    local entered cleaned
+    printf '\nআপনার ব্যানারের নাম লিখুন (সর্বোচ্চ ৩২ অক্ষর)।\n'
+    read -r -p 'Name: ' entered || return 0
+    cleaned="$(clean_name "$entered")"
+    if [ -z "$cleaned" ]; then
+        printf 'নাম খালি রাখা যাবে না। আগের নাম অপরিবর্তিত আছে।\n'
+        pause
+        return 0
+    fi
+    printf '%s\n' "$cleaned" > "$CONFIG_DIR/name"
+    printf '\nনাম সংরক্ষণ হয়েছে: %s\n' "$cleaned"
+    show_banner
+    pause
+}
+
+set_style() {
+    local choice
+    printf '\n===== STYLE নির্বাচন =====\n'
+    printf ' [1] Neon Cyan\n [2] Matrix Green\n [3] Neon Magenta\n'
+    printf ' [4] Ice Blue\n [5] Amber Glow\n [6] Monochrome\n [0] Back\n'
+    read -r -p 'Select [0-6]: ' choice || return 0
+    case "$choice" in
+        0) return 0 ;;
+        1|2|3|4|5|6)
+            printf '%s\n' "$choice" > "$CONFIG_DIR/style"
+            printf '\nStyle saved: %s\n' "$(style_name "$choice")"
+            show_banner
+            pause
+            ;;
+        *) printf 'ভুল নির্বাচন।\n'; pause ;;
+    esac
+}
+
+font_relative_path() {
+    case "$1" in
+        1) printf 'Hack/HackNerdFontMono-Regular.ttf' ;;
+        2) printf 'JetBrainsMono/NoLigatures/JetBrainsMonoNLNerdFontMono-Regular.ttf' ;;
+        3) printf 'FiraCode/FiraCodeNerdFontMono-Regular.ttf' ;;
+        4) printf 'Meslo/M/MesloLGMNerdFontMono-Regular.ttf' ;;
+        5) printf 'Iosevka/IosevkaNerdFontMono-Regular.ttf' ;;
+        6) printf 'DejaVuSansMono/DejaVuSansMNerdFontMono-Regular.ttf' ;;
+        7) printf 'UbuntuMono/UbuntuMonoNerdFontMono-Regular.ttf' ;;
+        8) printf 'VictorMono/VictorMonoNerdFontMono-Regular.ttf' ;;
+        9) printf 'RobotoMono/RobotoMonoNerdFontMono-Regular.ttf' ;;
+        10) printf 'Go-Mono/GoMonoNerdFontMono-Regular.ttf' ;;
+        *) return 1 ;;
+    esac
+}
+
+font_name() {
+    case "$1" in
+        1) printf 'Hack Nerd Font Mono' ;;
+        2) printf 'JetBrainsMono Nerd Font Mono' ;;
+        3) printf 'FiraCode Nerd Font Mono' ;;
+        4) printf 'MesloLGM Nerd Font Mono' ;;
+        5) printf 'Iosevka Nerd Font Mono' ;;
+        6) printf 'DejaVu Sans Mono Nerd Font' ;;
+        7) printf 'Ubuntu Mono Nerd Font Mono' ;;
+        8) printf 'Victor Mono Nerd Font Mono' ;;
+        9) printf 'Roboto Mono Nerd Font Mono' ;;
+        10) printf 'Go Mono Nerd Font Mono' ;;
+        *) printf 'Unknown' ;;
+    esac
+}
+
+download_file() {
+    local url="$1" destination="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --retry 2 --connect-timeout 20 --max-time 180 --silent --show-error "$url" -o "$destination"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q --timeout=30 -O "$destination" "$url"
+    else
+        printf 'curl বা wget পাওয়া যায়নি। আগে pkg install curl চালান।\n' >&2
+        return 1
+    fi
+}
+
+install_font() {
+    local choice="$1" relative url label tmp target backup size magic
+    relative="$(font_relative_path "$choice")" || return 1
+    label="$(font_name "$choice")"
+    url="https://raw.githubusercontent.com/ryanoasis/nerd-fonts/${FONT_VERSION}/patched-fonts/${relative}"
+    tmp="$(mktemp "$APP_DIR/tmp/font.XXXXXX")" || {
+        printf 'Temporary file তৈরি করা যায়নি।\n'
+        return 1
+    }
+    target="$HOME/.termux/font.ttf"
+    backup="$APP_DIR/backups/font.ttf.original"
+
+    printf '\n%s ডাউনলোড হচ্ছে (%s)...\n' "$label" "$FONT_VERSION"
+    if ! download_file "$url" "$tmp"; then
+        rm -f "$tmp"
+        printf 'ডাউনলোড ব্যর্থ হয়েছে। বর্তমান font অপরিবর্তিত আছে।\n'
+        return 1
+    fi
+
+    size="$(wc -c < "$tmp" | tr -d '[:space:]')"
+    if [ "${size:-0}" -lt 100000 ]; then
+        rm -f "$tmp"
+        printf 'ডাউনলোড করা ফাইলটি অস্বাভাবিক ছোট; ইনস্টল বাতিল।\n'
+        return 1
+    fi
+
+    if command -v od >/dev/null 2>&1; then
+        magic="$(od -An -N4 -tx1 "$tmp" 2>/dev/null | tr -d ' \n')"
+        if [ "$magic" != '00010000' ]; then
+            rm -f "$tmp"
+            printf 'ফাইলটি বৈধ TTF font নয়; ইনস্টল বাতিল।\n'
+            return 1
+        fi
+    fi
+
+    mkdir -p "$HOME/.termux" "$APP_DIR/backups"
+    if [ -f "$target" ] && [ ! -f "$backup" ]; then
+        if ! cp -p "$target" "$backup"; then
+            rm -f "$tmp"
+            printf 'আগের font backup করা যায়নি; বর্তমান font অপরিবর্তিত আছে।\n'
+            return 1
+        fi
+    fi
+
+    if ! cp "$tmp" "$target.new" || ! mv "$target.new" "$target"; then
+        rm -f "$tmp" "$target.new"
+        printf 'Font বসানো যায়নি; বর্তমান font অপরিবর্তিত রাখার চেষ্টা করা হয়েছে।\n'
+        return 1
+    fi
+    rm -f "$tmp"
+    printf '%s\n' "$choice" > "$CONFIG_DIR/font"
+    printf '\n%s সফলভাবে সেট হয়েছে।\n' "$label"
+    printf 'নতুন font দেখতে Termux অ্যাপ সম্পূর্ণ বন্ধ করে আবার খুলুন।\n'
+}
+
+choose_font() {
+    local choice current
+    current="$(read_value "$CONFIG_DIR/font")"
+    printf '\n===== Nerd Fonts (একটি বেছে নিন) =====\n'
+    printf ' [1] Hack                 [6] DejaVu Sans Mono\n'
+    printf ' [2] JetBrains Mono       [7] Ubuntu Mono\n'
+    printf ' [3] Fira Code            [8] Victor Mono\n'
+    printf ' [4] Meslo                [9] Roboto Mono\n'
+    printf ' [5] Iosevka              [10] Go Mono\n'
+    printf ' [0] Back\n'
+    [ -n "$current" ] && printf '\nবর্তমান TermH নির্বাচন: %s\n' "$(font_name "$current")"
+    printf 'নির্বাচিত font-টিই শুধু ডাউনলোড হবে।\n'
+    read -r -p 'Select [0-10]: ' choice || return 0
+    case "$choice" in
+        0) return 0 ;;
+        1|2|3|4|5|6|7|8|9|10) install_font "$choice" || true; pause ;;
+        *) printf 'ভুল নির্বাচন।\n'; pause ;;
+    esac
+}
+
+main_menu() {
+    local choice
+    ensure_config
+    while :; do
+        printf '\n'
+        printf '============================================\n'
+        printf '          TERMH BANNER SETUP                 \n'
+        printf '============================================\n'
+        printf ' [1] Set your name\n'
+        printf ' [2] Style\n'
+        printf ' [3] Fonts (10 Nerd Fonts)\n'
+        printf ' [4] Quit\n'
+        printf '%s\n' '--------------------------------------------'
+        read -r -p 'TermH > ' choice || break
+        case "$choice" in
+            1) set_name ;;
+            2) set_style ;;
+            3) choose_font ;;
+            4) printf '\nTermH থেকে বের হচ্ছেন।\n'; break ;;
+            *) printf '১ থেকে ৪-এর মধ্যে নির্বাচন করুন।\n' ;;
+        esac
+    done
+}
+
+case "${1:-}" in
+    --show) show_banner ;;
+    --version) printf 'TermH 1.0.0\n' ;;
+    --help)
+        printf 'TermH 1.0.0 — Termux banner setup\n\n'
+        printf 'Usage: termh [--show|--version|--help]\n'
+        ;;
+    *) main_menu ;;
+esac
