@@ -33,13 +33,13 @@ Both font catalogs use numbered pages containing **50 entries per page**. The br
 
 Counts are built from upstream repository indexes and may change as the upstream catalogs are updated.
 
-**Nerd Fonts:** TermH reads the official Nerd Fonts release tree and lists families that have a NerdFontMono-Regular.ttf file.
+**Nerd Fonts:** TermH reads the public official release page and its asset list. It does not use the GitHub Releases or Git Trees API. When a family is selected, TermH downloads only that family's compressed archive and extracts its Mono Regular TTF.
 
-**Google Fonts:** TermH indexes the official ofl, apache, and ufl family collections. For terminal use, it installs only fonts whose metadata declares the MONOSPACE category. Other proportional families remain visible in the catalog but are not installed, because proportional fonts can break terminal column alignment.
+**Google Fonts:** TermH reads Google's live `familyMetadataList` endpoint, with Google's sandbox metadata host as a fallback. It does not request GitHub repository trees or enumerate thousands of files through the GitHub API. When a family is selected, TermH checks its metadata in the official `ofl`, `apache`, and `ufl` source folders and downloads only the selected font file. For terminal use, it installs only fonts whose metadata declares the MONOSPACE category. Other proportional families remain visible in the catalog but are not installed, because proportional fonts can break terminal column alignment.
 
 Only the selected font file is downloaded. Font files are not bundled with TermH. Downloads are checked for a valid TTF/OTF signature and a maximum size of 32 MB. The original ~/.termux/font.ttf is backed up before the first replacement. Fully close and reopen Termux to apply the selected font.
 
-The first catalog visit downloads and caches the upstream index under ~/.termh/catalogs/. jq is installed through Termux pkg only when a user opens a catalog and jq is missing. The Google Fonts index is several MB; it is not downloaded during basic installation.
+The first visit to a catalog downloads and caches only its index under ~/.termh/catalogs/. Nerd Fonts does not require jq. jq is offered through Termux pkg only when a user opens Google Fonts and jq is missing. The Google family metadata is several MB and is not downloaded during basic installation.
 
 ## User-controlled banner builder
 
