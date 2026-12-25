@@ -81,6 +81,7 @@ termh_ensure_google_catalog() {
     local raw_tmp="$TERMH_CATALOG_DIR/tmp/google-metadata.raw"
     local clean_tmp="$TERMH_CATALOG_DIR/tmp/google-metadata.json"
     local catalog_tmp="$TERMH_CATALOG_DIR/tmp/google-families.tsv"
+    local unsorted_tmp="$TERMH_CATALOG_DIR/tmp/google-families.unsorted.tsv"
     local url valid=0
     if [ -s "$TERMH_CATALOG_DIR/google-families.tsv" ] &&
        [ -s "$TERMH_CATALOG_DIR/google-metadata.json" ] &&
@@ -110,13 +111,23 @@ termh_ensure_google_catalog() {
         printf 'The current font selection and cached catalogs were left unchanged.\n'
         return 1
     fi
-    jq -r '
+    if ! jq -r '
         .familyMetadataList[]
         | select(.family? != null and (.family | type == "string"))
         | [(.family | ascii_downcase | gsub("[^a-z0-9]"; "")), .family]
         | select(.[0] != "")
         | @tsv
-    ' "$clean_tmp" | sort -f -k2,2 -u > "$catalog_tmp" || return 1
+    ' "$clean_tmp" > "$unsorted_tmp"; then
+        rm -f "$raw_tmp" "$clean_tmp" "$unsorted_tmp"
+        printf 'The Google Fonts metadata could not be parsed.\\n'
+        return 1
+    fi
+    if ! sort -f -k2,2 -u "$unsorted_tmp" > "$catalog_tmp"; then
+        rm -f "$raw_tmp" "$clean_tmp" "$unsorted_tmp" "$catalog_tmp"
+        printf 'The Google Fonts family list could not be sorted.\\n'
+        return 1
+    fi
+    rm -f "$unsorted_tmp"
     if [ ! -s "$catalog_tmp" ]; then
         rm -f "$raw_tmp" "$clean_tmp" "$catalog_tmp"
         printf 'The Google Fonts metadata contained no usable family names.\n'
