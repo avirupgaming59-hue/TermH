@@ -33,25 +33,45 @@ termh_api_download() {
 }
 
 termh_ensure_nerd_tree() {
-    local release_tmp="$TERMH_CATALOG_DIR/tmp/nerd-release.json"
-    local tree_tmp="$TERMH_CATALOG_DIR/tmp/nerd-tree.json"
+    local release_tmp="$TERMH_CATALOG_DIR/tmp/nerd-release.html"
+    local assets_tmp="$TERMH_CATALOG_DIR/tmp/nerd-assets.html"
+    local names_tmp="$TERMH_CATALOG_DIR/tmp/nerd-names"
+    local catalog_tmp="$TERMH_CATALOG_DIR/tmp/nerd-fonts.tsv"
     local ref_tmp="$TERMH_CATALOG_DIR/tmp/nerd-ref"
-    local ref
-    if [ -s "$TERMH_CATALOG_DIR/nerd-tree.json" ] && [ -s "$TERMH_CATALOG_DIR/nerd-ref" ]; then return 0; fi
-    printf 'Loading the Nerd Fonts catalog...\n'
-    if ! termh_api_download 'https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest' "$release_tmp"; then
-        printf 'Could not retrieve Nerd Fonts release information.\n'; return 1
+    local ref family label
+    if [ -s "$TERMH_CATALOG_DIR/nerd-fonts.tsv" ] && [ -s "$TERMH_CATALOG_DIR/nerd-ref" ]; then return 0; fi
+    rm -f "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$TERMH_CATALOG_DIR/nerd-ref"
+    printf 'Loading the Nerd Fonts catalog from the public releases page...\n'
+    if ! termh_api_download 'https://github.com/ryanoasis/nerd-fonts/releases/latest' "$release_tmp"; then
+        printf 'Could not open the public Nerd Fonts releases page.\n'; return 1
     fi
-    ref="$(jq -r '.tag_name // empty' "$release_tmp")"
-    case "$ref" in v[0-9]*.[0-9]*.[0-9]*) ;; *) printf 'The Nerd Fonts release version is invalid.\n'; return 1 ;; esac
-    if ! termh_api_download "https://api.github.com/repos/ryanoasis/nerd-fonts/git/trees/$ref?recursive=1" "$tree_tmp"; then
-        printf 'Could not download the Nerd Fonts catalog.\n'; return 1
+    ref="$(grep -oE 'releases/tag/v[0-9]+(\.[0-9]+)+' "$release_tmp" | head -n 1 | sed 's#^.*/##')"
+    if [ -z "$ref" ]; then
+        ref="$(grep -oE 'data-tag-name="v[0-9]+(\.[0-9]+)+' "$release_tmp" | head -n 1 | sed -E 's/.*="([^"]+)".*/\1/')"
     fi
-    jq -e '.tree | type == "array"' "$tree_tmp" >/dev/null 2>&1 || {
-        printf 'The Nerd Fonts catalog response is invalid.\n'; return 1;
-    }
-    mv "$tree_tmp" "$TERMH_CATALOG_DIR/nerd-tree.json"
+    case "$ref" in
+        v[0-9]*.[0-9]*.[0-9]*) ;;
+        *) printf 'Could not identify the latest Nerd Fonts release tag.\n'; return 1 ;;
+    esac
+    if ! termh_api_download "https://github.com/ryanoasis/nerd-fonts/releases/expanded_assets/$ref" "$assets_tmp"; then
+        printf 'Could not retrieve the Nerd Fonts release asset list.\n'; return 1
+    fi
+    grep -oE 'href="[^"]+/releases/download/[^"]+\.tar\.xz"' "$assets_tmp" |
+        sed -E 's#^href="[^"]*/([^"/]+)\.tar\.xz"$#\1#' |
+        grep -E '^[A-Za-z0-9][A-Za-z0-9._+-]*$' |
+        grep -Ev '^(FontPatcher|NerdFontsSymbolsOnly)$' |
+        sort -fu > "$names_tmp"
+    if [ ! -s "$names_tmp" ]; then
+        printf 'No font archives were found in the Nerd Fonts release.\n'; return 1
+    fi
+    : > "$catalog_tmp"
+    while IFS= read -r family; do
+        [ -n "$family" ] || continue
+        label="$(printf '%s' "$family" | sed -E 's/([a-z])([A-Z])/\1 \2/g')"
+        printf '%s\t%s Nerd Font Mono\n' "$family" "$label" >> "$catalog_tmp"
+    done < "$names_tmp"
     printf '%s\n' "$ref" > "$ref_tmp"
+    mv "$catalog_tmp" "$TERMH_CATALOG_DIR/nerd-fonts.tsv"
     mv "$ref_tmp" "$TERMH_CATALOG_DIR/nerd-ref"
 }
 
@@ -89,7 +109,7 @@ termh_ensure_google_tree() {
 }
 
 termh_refresh_catalogs() {
-    rm -f "$TERMH_CATALOG_DIR/nerd-tree.json" "$TERMH_CATALOG_DIR/nerd-ref" \
+    rm -f "$TERMH_CATALOG_DIR/nerd-tree.json" "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$TERMH_CATALOG_DIR/nerd-ref" \
         "$TERMH_CATALOG_DIR/google-tree.json" "$TERMH_CATALOG_DIR/google-tree-sha"
     printf 'The font catalog cache has been cleared. It will reload when opened.\n'
 }
@@ -101,52 +121,88 @@ termh_font_magic_ok() {
     case "$magic" in 00010000|4f54544f|74727565) return 0 ;; *) return 1 ;; esac
 }
 
-termh_install_font_url() {
-    local url="$1" label="$2" provider="$3"
-    local tmp target backup size
-    tmp="$(mktemp "$TERMH_CATALOG_DIR/tmp/font.XXXXXX")" || return 1
-    target="$HOME/.termux/font.ttf"
-    backup="$HOME/.termh/backups/font.ttf.original"
-    printf '\nDownloading %s...\n' "$label"
-    if ! termh_api_download "$url" "$tmp"; then
-        rm -f "$tmp"; printf 'Download failed. The current font was not changed.\n'; return 1
-    fi
-    size="$(wc -c < "$tmp" | tr -d '[:space:]')"
+termh_commit_font_file() {
+    local source="$1" label="$2" provider="$3"
+    local target="$HOME/.termux/font.ttf"
+    local backup="$HOME/.termh/backups/font.ttf.original"
+    local size
+    size="$(wc -c < "$source" | tr -d '[:space:]')"
     if [ "$size" -gt 33554432 ]; then
-        rm -f "$tmp"; printf 'The font file exceeds 32 MB. Installation was cancelled.\n'; return 1
+        printf 'The font file exceeds 32 MB. Installation was cancelled.\n'; return 1
     fi
-    if ! termh_font_magic_ok "$tmp"; then
-        rm -f "$tmp"; printf 'The downloaded file is not a valid TTF/OTF font.\n'; return 1
+    if ! termh_font_magic_ok "$source"; then
+        printf 'The downloaded file is not a valid TTF/OTF font.\n'; return 1
     fi
     mkdir -p "$HOME/.termux" "$HOME/.termh/backups" "$CONFIG_DIR"
     if [ -f "$target" ] && [ ! -f "$backup" ]; then
         if ! cp -p "$target" "$backup"; then
-            rm -f "$tmp"; printf 'The existing font could not be backed up. Installation was cancelled.\n'; return 1
+            printf 'The existing font could not be backed up. Installation was cancelled.\n'; return 1
         fi
     fi
-    if ! cp "$tmp" "$target.new" || ! mv "$target.new" "$target"; then
-        rm -f "$tmp" "$target.new"; printf 'The new font could not be installed.\n'; return 1
+    if ! cp "$source" "$target.new" || ! mv "$target.new" "$target"; then
+        rm -f "$target.new"; printf 'The new font could not be installed.\n'; return 1
     fi
-    rm -f "$tmp"
     printf '%s\n' "$label" > "$CONFIG_DIR/font-name"
     printf '%s\n' "$provider" > "$CONFIG_DIR/font-provider"
     printf '\nInstalled: %s\n' "$label"
     printf 'Fully close and reopen Termux to apply the font.\n'
 }
 
+termh_install_font_url() {
+    local url="$1" label="$2" provider="$3"
+    local tmp status
+    tmp="$(mktemp "$TERMH_CATALOG_DIR/tmp/font.XXXXXX")" || return 1
+    printf '\nDownloading %s...\n' "$label"
+    if ! termh_api_download "$url" "$tmp"; then
+        rm -f "$tmp"; printf 'Download failed. The current font was not changed.\n'; return 1
+    fi
+    if termh_commit_font_file "$tmp" "$label" "$provider"; then status=0; else status=$?; fi
+    rm -f "$tmp"
+    return "$status"
+}
+
 termh_install_nerd_font() {
-    local family="$1" ref path label url
+    local family="$1" ref label url archive font_tmp entry size status
+    case "$family" in ""|*[!A-Za-z0-9._+-]*) printf 'Invalid Nerd Fonts family ID.\n'; return 1 ;; esac
+    if ! command -v tar >/dev/null 2>&1; then
+        printf 'The tar utility is required. Install it with: pkg install tar -y\n'
+        return 1
+    fi
     ref="$(cat "$TERMH_CATALOG_DIR/nerd-ref")"
-    path="$(jq -r --arg family "$family" '
-        [.tree[] | select(.type == "blob"
-          and (.path | startswith("patched-fonts/" + $family + "/"))
-          and (.path | endswith("NerdFontMono-Regular.ttf"))) | .path]
-        | .[0] // empty
-    ' "$TERMH_CATALOG_DIR/nerd-tree.json")"
-    if [ -z "$path" ]; then printf 'No Mono Regular TTF was found for this family.\n'; return 1; fi
     label="$(printf '%s' "$family" | sed -E 's/([a-z])([A-Z])/\1 \2/g') Nerd Font Mono"
-    url="https://raw.githubusercontent.com/ryanoasis/nerd-fonts/$ref/$path"
-    termh_install_font_url "$url" "$label" "Nerd Fonts"
+    archive="$(mktemp "$TERMH_CATALOG_DIR/tmp/nerd-archive.XXXXXX.tar.xz")" || return 1
+    font_tmp="$(mktemp "$TERMH_CATALOG_DIR/tmp/nerd-font.XXXXXX")" || {
+        rm -f "$archive"; return 1;
+    }
+    url="https://github.com/ryanoasis/nerd-fonts/releases/download/$ref/$family.tar.xz"
+    printf '\nDownloading %s archive...\n' "$label"
+    if ! termh_api_download "$url" "$archive"; then
+        rm -f "$archive" "$font_tmp"
+        printf 'The selected Nerd Font archive could not be downloaded.\n'
+        return 1
+    fi
+    size="$(wc -c < "$archive" | tr -d '[:space:]')"
+    if [ "$size" -gt 67108864 ]; then
+        rm -f "$archive" "$font_tmp"
+        printf 'The font archive is unexpectedly large. Installation was cancelled.\n'
+        return 1
+    fi
+    entry="$(tar -tJf "$archive" 2>/dev/null | grep -E '(^|/)[^/]*NerdFontMono-Regular\.ttf$' | head -n 1)"
+    if [ -z "$entry" ]; then
+        rm -f "$archive" "$font_tmp"
+        printf 'No Mono Regular TTF was found inside this archive.\n'
+        return 1
+    fi
+    printf 'Extracting Mono Regular font...\n'
+    if ! tar -xJOf "$archive" "$entry" > "$font_tmp"; then
+        rm -f "$archive" "$font_tmp"
+        printf 'Could not extract the selected font.\n'
+        return 1
+    fi
+    rm -f "$archive"
+    if termh_commit_font_file "$font_tmp" "$label" "Nerd Fonts"; then status=0; else status=$?; fi
+    rm -f "$font_tmp"
+    return "$status"
 }
 
 termh_install_google_font() {
@@ -192,13 +248,7 @@ termh_catalog_build_fonts() {
     case "$provider" in
         nerd)
             termh_ensure_nerd_tree || return 1
-            jq -r '
-                [.tree[] | select(.type == "blob"
-                  and (.path | startswith("patched-fonts/"))
-                  and (.path | endswith("NerdFontMono-Regular.ttf")))
-                  | (.path | split("/")[1])]
-                | unique | .[] | [., .] | @tsv
-            ' "$TERMH_CATALOG_DIR/nerd-tree.json" > "$out"
+            cp "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$out"
             ;;
         google)
             termh_ensure_google_tree || return 1
@@ -287,7 +337,7 @@ termh_fonts_menu() {
     termh_catalog_tools || return 0
     while :; do
         printf '\n========== FONT CATALOGS ==========\n'
-        printf ' [1] Nerd Fonts Mono families (51 current families)\n'
+        printf ' [1] Nerd Fonts Mono families (live release catalog)\n'
         printf ' [2] Google Fonts families (2,000+ current families)\n'
         printf ' [3] Refresh catalogs\n'
         printf ' [0] Back\n'
