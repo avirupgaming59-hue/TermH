@@ -20,7 +20,7 @@ remove_hook() {
 
 remove_hook "$HOME/.bashrc"
 remove_hook "$HOME/.zshrc"
-rm -f "$HOME/.termh/bin/termh" "$HOME/.termh/init.sh" "$HOME/.termh/uninstall.sh"
+rm -f "$HOME/.termh/bin/termh" "$HOME/.termh/init.sh" "$HOME/.termh/uninstall.sh" "$HOME/.termh/catalogs.sh"
 rmdir "$HOME/.termh/bin" 2>/dev/null || true
 printf '\nTermH startup hook এবং program সরানো হয়েছে।\n'
 printf 'আপনার ব্যানার config, backup এবং ~/.termux/font.ttf রাখা হয়েছে।\n'
