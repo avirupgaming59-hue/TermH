@@ -7,12 +7,12 @@ APP_DIR="$HOME/.termh"
 STAGE=""
 
 if [ -z "${PREFIX:-}" ] || [ ! -d "${PREFIX:-/nonexistent}" ]; then
-    printf 'এই installer শুধু Termux-এর ভিতরে চালান।\n' >&2
+    printf 'Run this installer inside Termux.\n' >&2
     exit 1
 fi
 
 if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-    printf 'curl বা wget পাওয়া যায়নি। আগে চালান: pkg install curl -y\n' >&2
+    printf 'curl or wget is missing. Install it with: pkg install curl -y\n' >&2
     exit 1
 fi
 
@@ -30,19 +30,21 @@ fetch() {
     fi
 }
 
-printf 'TermH files ডাউনলোড হচ্ছে...\n'
+printf 'Downloading TermH files...\n'
 fetch "$REPO_RAW/termh" "$STAGE/termh"
 fetch "$REPO_RAW/init.sh" "$STAGE/init.sh"
 fetch "$REPO_RAW/uninstall.sh" "$STAGE/uninstall.sh"
 fetch "$REPO_RAW/catalogs.sh" "$STAGE/catalogs.sh"
+fetch "$REPO_RAW/banner.sh" "$STAGE/banner.sh"
 
 mkdir -p "$APP_DIR/bin" "$APP_DIR/backups" "$HOME/.config/termh"
 cp "$STAGE/termh" "$APP_DIR/bin/termh"
 cp "$STAGE/init.sh" "$APP_DIR/init.sh"
 cp "$STAGE/uninstall.sh" "$APP_DIR/uninstall.sh"
 cp "$STAGE/catalogs.sh" "$APP_DIR/catalogs.sh"
-chmod 700 "$APP_DIR/bin/termh" "$APP_DIR/uninstall.sh"
-chmod 600 "$APP_DIR/init.sh" "$APP_DIR/catalogs.sh"
+cp "$STAGE/banner.sh" "$APP_DIR/banner.sh"
+chmod 600 "$APP_DIR/bin/termh" "$APP_DIR/init.sh" "$APP_DIR/catalogs.sh" "$APP_DIR/banner.sh"
+chmod 700 "$APP_DIR/uninstall.sh"
 
 add_hook() {
     rc_file="$1"
@@ -60,9 +62,9 @@ add_hook() {
             printf '[ -r "$HOME/.termh/init.sh" ] && . "$HOME/.termh/init.sh"\n'
             printf '%s\n' "$end"
         } >> "$rc_file"
-        printf 'Startup hook যোগ হয়েছে: %s\n' "$rc_name"
+        printf 'Added startup hook: %s\n' "$rc_name"
     else
-        printf 'Startup hook আগে থেকেই আছে: %s\n' "$rc_name"
+        printf 'Startup hook already exists: %s\n' "$rc_name"
     fi
 }
 
@@ -70,13 +72,13 @@ add_hook() {
 add_hook "$HOME/.bashrc"
 add_hook "$HOME/.zshrc"
 
-printf '\nTermH ইনস্টল সম্পন্ন।\n'
+printf '\nTermH installation complete.\n'
 if [ -t 1 ] && [ -r /dev/tty ]; then
-    printf 'এখন setup menu খুলছে...\n\n'
-    "$APP_DIR/bin/termh" </dev/tty
+    printf 'Opening the setup menu...\n\n'
+    bash "$APP_DIR/bin/termh" </dev/tty
 else
-    printf 'Setup menu খুলতে নতুন shell-এ termh চালান।\n'
+    printf 'Open a shell and run: termh\n'
 fi
-printf '\nপ্রতিটি নতুন Bash/Zsh session-এ banner দেখাবে।\n'
-printf 'এখনই shell-এ কমান্ড ব্যবহার করতে চাইলে: source ~/.zshrc (Zsh)\n'
-printf 'Bash ব্যবহার করলে: source ~/.bashrc\n'
+printf '\nThe custom banner will appear in each new Bash/Zsh session after you save it.\n'
+printf 'To load the command now in Zsh: source ~/.zshrc\n'
+printf 'For Bash: source ~/.bashrc\n'
