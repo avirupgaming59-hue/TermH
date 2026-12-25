@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TermH — lightweight Termux banner and font catalog manager.
+# TermH — lightweight Termux font catalog and custom banner builder.
 set -u
 
 APP_DIR="$HOME/.termh"
@@ -7,7 +7,7 @@ CONFIG_DIR="$HOME/.config/termh"
 RESET=$'\033[0m'
 
 ensure_config() {
-    mkdir -p "$CONFIG_DIR" "$APP_DIR/tmp" "$APP_DIR/backups" "$APP_DIR/catalogs/tmp" "$APP_DIR/designs"
+    mkdir -p "$CONFIG_DIR" "$APP_DIR/tmp" "$APP_DIR/backups" "$APP_DIR/catalogs/tmp"
 }
 
 read_value() {
@@ -19,95 +19,39 @@ read_value() {
 }
 
 clean_name() {
-    # Strip terminal controls. The name is printed as data, never executed.
-    printf '%s' "$1" | sed 's/\x1b\[[0-9;]*[[:alpha:]]//g' | tr -d '\000-\037\177' | cut -c1-32
-}
-
-style_code() {
-    case "$1" in
-        2) printf '82' ;;
-        3) printf '213' ;;
-        4) printf '39' ;;
-        5) printf '208' ;;
-        6) printf '250' ;;
-        *) printf '51' ;;
-    esac
-}
-
-style_name() {
-    case "$1" in
-        2) printf 'Matrix Green' ;;
-        3) printf 'Neon Magenta' ;;
-        4) printf 'Ice Blue' ;;
-        5) printf 'Amber Glow' ;;
-        6) printf 'Monochrome' ;;
-        *) printf 'Neon Cyan' ;;
-    esac
-}
-
-show_banner() {
-    local name style color shell_name
-    name="$(clean_name "$(read_value "$CONFIG_DIR/name")")"
-    [ -n "$name" ] || name="Termux"
-    style="$(read_value "$CONFIG_DIR/style")"
-    [ -n "$style" ] || style=1
-    color="$(style_code "$style")"
-    shell_name="$(basename "$SHELL" 2>/dev/null)"
-    [ -n "$shell_name" ] || shell_name="shell"
-
-    if type termh_render_banner >/dev/null 2>&1; then
-        if termh_render_banner "$name" "$color"; then
-            return 0
-        fi
-    fi
-
-    printf '\033[38;5;%sm' "$color"
-    printf '   +------------------------------------------+\n'
-    printf '   |  T E R M H   /   T E R M U X              |\n'
-    printf '   +------------------------------------------+\n'
-    printf '      Welcome, %s\n' "$name"
-    printf '      Shell: %s   Style: %s\n' "$shell_name" "$(style_name "$style")"
-    printf '   +------------------------------------------+\n'
-    printf '%s\n' "$RESET"
+    printf '%s' "$1" |
+        sed 's/\x1b\[[0-9;]*[[:alpha:]]//g' |
+        tr -d '\000-\037\177' |
+        cut -c1-32
 }
 
 pause() {
     printf '\n'
-    read -r -p 'Enter চাপুন...' _ || true
+    read -r -p 'Press Enter to continue...' _
 }
 
 set_name() {
     local entered cleaned
-    printf '\nআপনার ব্যানারের নাম লিখুন (সর্বোচ্চ ৩২ অক্ষর)।\n'
+    printf '\nSet the name displayed in your banner.\n'
     read -r -p 'Name: ' entered || return 0
     cleaned="$(clean_name "$entered")"
     if [ -z "$cleaned" ]; then
-        printf 'নাম খালি রাখা যাবে না। আগের নাম অপরিবর্তিত আছে।\n'
+        printf 'The name cannot be empty. The previous value was kept.\n'
         pause
         return 0
     fi
     printf '%s\n' "$cleaned" > "$CONFIG_DIR/name"
-    printf '\nনাম সংরক্ষণ হয়েছে: %s\n' "$cleaned"
-    show_banner
+    printf '\nName saved: %s\n' "$cleaned"
+    show_banner || :
     pause
 }
 
-set_style() {
-    local choice
-    printf '\n===== STYLE নির্বাচন =====\n'
-    printf ' [1] Neon Cyan\n [2] Matrix Green\n [3] Neon Magenta\n'
-    printf ' [4] Ice Blue\n [5] Amber Glow\n [6] Monochrome\n [0] Back\n'
-    read -r -p 'Select [0-6]: ' choice || return 0
-    case "$choice" in
-        0) return 0 ;;
-        1|2|3|4|5|6)
-            printf '%s\n' "$choice" > "$CONFIG_DIR/style"
-            printf '\nStyle saved: %s\n' "$(style_name "$choice")"
-            show_banner
-            pause
-            ;;
-        *) printf 'ভুল নির্বাচন।\n'; pause ;;
-    esac
+show_banner() {
+    if type termh_render_custom_banner >/dev/null 2>&1; then
+        termh_render_custom_banner
+        return $?
+    fi
+    return 1
 }
 
 main_menu() {
@@ -116,29 +60,36 @@ main_menu() {
     while :; do
         printf '\n'
         printf '============================================\n'
-        printf '          TERMH BANNER SETUP                 \n'
+        printf '                 TERMH                      \n'
         printf '============================================\n'
         printf ' [1] Set your name\n'
-        printf ' [2] Style\n'
-        printf ' [3] Fonts (Nerd Fonts + Google Fonts)\n'
-        printf ' [4] Banner Designs (4,000+ presets)\n'
+        printf ' [2] Font Catalogs\n'
+        printf ' [3] Build / Customize Banner\n'
+        printf ' [4] Preview Banner\n'
         printf ' [5] Quit\n'
         printf '%s\n' '--------------------------------------------'
         read -r -p 'TermH > ' choice || break
         case "$choice" in
             1) set_name ;;
-            2) set_style ;;
-            3) termh_fonts_menu ;;
-            4) termh_designs_menu ;;
-            5) printf '\nTermH থেকে বের হচ্ছেন।\n'; break ;;
-            *) printf '১ থেকে ৫-এর মধ্যে নির্বাচন করুন।\n' ;;
+            2) termh_fonts_menu ;;
+            3) termh_banner_builder ;;
+            4)
+                if ! termh_render_custom_banner 1; then
+                    printf 'Configure the banner in Build / Customize Banner first.\n'
+                fi
+                pause
+                ;;
+            5) printf '\nTermH closed.\n'; break ;;
+            *) printf 'Select a number from 1 to 5.\n' ;;
         esac
     done
 }
 
-# Load optional catalog extension after base helpers are defined.
 if [ -r "$APP_DIR/catalogs.sh" ]; then
     . "$APP_DIR/catalogs.sh"
+fi
+if [ -r "$APP_DIR/banner.sh" ]; then
+    . "$APP_DIR/banner.sh"
 fi
 
 arg=""
@@ -147,12 +98,20 @@ if [ "$#" -gt 0 ]; then
 fi
 
 case "$arg" in
-    --show) show_banner ;;
-    --version) printf 'TermH 1.2.0\n' ;;
-    --refresh-catalogs) termh_catalog_tools && termh_refresh_catalogs ;;
+    --show)
+        show_banner || :
+        ;;
+    --version)
+        printf 'TermH 1.3.0\n'
+        ;;
+    --refresh-catalogs)
+        termh_catalog_tools && termh_refresh_catalogs
+        ;;
     --help)
-        printf 'TermH 1.2.0 — Termux banner setup\n\n'
+        printf 'TermH 1.3.0 — Termux font catalog and custom banner builder\n\n'
         printf 'Usage: termh [--show|--version|--refresh-catalogs|--help]\n'
         ;;
-    *) main_menu ;;
+    *)
+        main_menu
+        ;;
 esac
