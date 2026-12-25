@@ -45,6 +45,10 @@ fetch "$REPO_RAW/uninstall.sh" "$STAGE/uninstall.sh"
 fetch "$REPO_RAW/catalogs.sh" "$STAGE/catalogs.sh"
 fetch "$REPO_RAW/banner.sh" "$STAGE/banner.sh"
 
+for script in "$STAGE/termh" "$STAGE/init.sh" "$STAGE/uninstall.sh" "$STAGE/catalogs.sh" "$STAGE/banner.sh"; do
+    bash -n "$script"
+done
+
 mkdir -p "$APP_DIR/bin" "$APP_DIR/backups" "$HOME/.config/termh"
 
 install_file() {
