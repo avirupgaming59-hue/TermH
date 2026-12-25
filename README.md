@@ -1,58 +1,82 @@
-# TermH — Termux Banner Setup
+# TermH — Termux Banner & Font Catalog
 
-একটি ছোট, dependency-light Termux banner manager। কোনো root, Shizuku, Python, Node.js, বা GUI app লাগে না। Bash ও Zsh-এর interactive session-এ ব্যানার স্বয়ংক্রিয়ভাবে দেখায়।
+TermH is a lightweight Bash-based banner manager for Termux. It supports Bash and Zsh interactive shells, installs only the font/design selected by the user, and does not run any background service.
 
-## Install (Termux)
+## Install
 
-```bash
+Run inside Termux:
+
+\`\`\`bash
 curl -fsSL https://raw.githubusercontent.com/avirupgaming59-hue/TermH/main/install.sh | bash
-```
+\`\`\`
 
-Installer শেষে setup menu খুলবে:
+The installer adds a marked TermH block to \`.bashrc\` and \`.zshrc\`, saving a timestamped backup before changing either file. It does not replace existing shell configuration.
 
-```text
+## Main menu
+
+\`\`\`text
 [1] Set your name
 [2] Style
-[3] Fonts (10 Nerd Fonts)
-[4] Quit
-```
+[3] Fonts (Nerd Fonts + Google Fonts)
+[4] Banner Designs (4,000+ presets)
+[5] Quit
+\`\`\`
 
-পছন্দের নম্বর লিখে Enter চাপুন।
+## Font catalogs
 
-## Features
+**Nerd Fonts:** the catalog is generated from the official Nerd Fonts release tree. It detects all available \`NerdFontMono-Regular.ttf\` families instead of keeping a manually maintained ten-font list.
 
-- Custom name (control characters বাদ দেওয়া হয়; input কখনো execute করা হয় না)
-- 6 colour styles: Neon Cyan, Matrix Green, Neon Magenta, Ice Blue, Amber Glow, Monochrome
-- 10 Nerd Font choices: Hack, JetBrains Mono, Fira Code, Meslo, Iosevka, DejaVu Sans Mono, Ubuntu Mono, Victor Mono, Roboto Mono, Go Mono
-- Font বেছে নিলে কেবল সেই একটি TTF ডাউনলোড হয়; সব font installer-এর সঙ্গে bundle করা নেই
-- বিদ্যমান `~/.bashrc` ও `~/.zshrc` overwrite করা হয় না; TermH block যোগ করার আগে backup রাখা হয়
-- Config আলাদা `~/.config/termh/`-এ থাকে
-- Font `~/.termux/font.ttf`-এ বসে; প্রথম পরিবর্তনের আগে আগের font backup হয়
-- No background service; banner render হয় শুধু interactive shell startup-এ
+**Google Fonts:** the catalog indexes the official \`ofl\`, \`apache\`, and \`ufl\` family collections (2,000+ family entries). The catalog is searchable and paginated. For terminal use, TermH installs only entries whose upstream metadata explicitly declares \`MONOSPACE\`; proportional fonts are refused because they can break fixed-width terminal alignment.
+
+Only the selected TTF is downloaded. Font binaries are not bundled in this repository. TermH checks the downloaded file signature and backs up the original \`~/.termux/font.ttf\` before the first replacement. Restart Termux completely to apply a new terminal font.
+
+The first catalog use downloads and caches a JSON tree index under \`~/.termh/catalogs/\`. \`jq\` is requested and installed through Termux \`pkg\` only when the user opens a catalog and \`jq\` is missing. The Google Fonts tree index is several MB; it is not downloaded during basic installation.
+
+## Banner designs
+
+TermH indexes FIGlet \`.flf\` designs from three public collections:
+
+- \`xero/figlet-fonts\`
+- \`phracker/figlet-fonts\`
+- \`PhMajerus/FIGfonts\`
+
+The catalog currently contains about 672 source design files. Six colour presets are generated for each entry, giving 4,032 selectable design/colour combinations before duplicate names across sources are considered. Search and page navigation are included.
+
+Only the chosen \`.flf\` is downloaded. TermH checks the FIGlet file header before activating it. The \`figlet\` renderer is installed from Termux packages only when the user chooses a banner design and confirms the installation.
+
+## Safety and privacy
+
+- Download destinations are built internally from a fixed list of upstream repositories. The interface never asks the user to paste or edit a download URL.
+- This is open-source software: users with access to the local files can inspect or modify its source. A URL cannot be made cryptographically secret or impossible for the device owner to edit.
+- Downloaded font and FIGlet files are treated as data, not executed as scripts.
+- Failed or invalid font downloads do not replace the current font.
+- Existing \`.bashrc\` and \`.zshrc\` content outside TermH's marked block is preserved.
+- No root, Shizuku, Python, Node.js, or background daemon is required.
 
 ## Commands
 
-```bash
-termh            # setup menu
-termh --show     # banner preview
-termh --version
-bash ~/.termh/uninstall.sh
-```
-
-Font পরিবর্তনের পর Termux app সম্পূর্ণ বন্ধ করে আবার খুলুন। Font-টি Nerd Fonts প্রকল্পের pinned `v3.5.1` release থেকে নেওয়া হয়।
+\`\`\`bash
+termh                       # open setup menu
+termh --show                # preview the current banner
+termh --version             # show version
+termh --refresh-catalogs    # clear catalog cache; it will be refreshed next use
+bash ~/.termh/uninstall.sh  # uninstall TermH
+\`\`\`
 
 ## Uninstall
 
-```bash
+\`\`\`bash
 bash ~/.termh/uninstall.sh
-```
+\`\`\`
 
-এটি শুধু TermH-এর startup block ও installed scripts সরায়। আপনার `.bashrc`/`.zshrc`-এর অন্য লাইন, saved config, backup, বা বর্তমান Termux font মুছে দেয় না।
+Uninstall removes only TermH's startup blocks and installed program scripts. It keeps the user's saved configuration, downloaded font, original-font backup, and selected banner design.
 
-## Resource use
+## Upstream sources and licences
 
-কোনো runtime daemon নেই। প্রতিটি interactive shell-এ একটি ছোট Bash script একবার চালিয়ে কয়েকটি ANSI line print করে। Repository-তে font binary রাখা হয় না; নির্বাচিত font আলাদাভাবে ডাউনলোড হয়।
+- [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts) — each font retains its upstream licence.
+- [Google Fonts](https://github.com/google/fonts) — family folders include their corresponding OFL, Apache, or UFL licence files.
+- [Xero FIGlet fonts](https://github.com/xero/figlet-fonts)
+- [Phracker FIGlet fonts](https://github.com/phracker/figlet-fonts)
+- [PhMajerus FIGfonts](https://github.com/PhMajerus/FIGfonts)
 
-## Font credits
-
-Fonts are distributed by [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts). Individual font licenses are provided upstream in the Nerd Fonts repository.
+Review each upstream repository and its font-specific licence before redistributing downloaded files.
