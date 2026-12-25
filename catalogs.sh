@@ -363,8 +363,8 @@ termh_ensure_renderer() {
 
 # Render FIGlet .flf text-font files with awk. No downloaded executable is run.
 termh_render_figlet() {
-    local text="$1" font="$2"
-    awk -v text="$text" '
+    local text="$1" font="$2" maxcols="$3"
+    awk -v text="$text" -v maxcols="$maxcols" '
         FNR == 1 {
             sub(/\r$/, "")
             split($0, header)
@@ -389,11 +389,11 @@ termh_render_figlet() {
                 endmark = substr($0, length($0), 1)
 
             line = $0
-            if (length(line) > 0)
-                sub(endmark "$", "", line)
+            if (length(line) > 0 && substr(line, length(line), 1) == endmark)
+                line = substr(line, 1, length(line) - 1)
             if (row_index == height - 1 && length(line) > 0 &&
                 substr(line, length(line), 1) == endmark)
-                sub(endmark "$", "", line)
+                line = substr(line, 1, length(line) - 1)
 
             glyph[glyph_count + 1, row_index + 1] = line
             row_index++
@@ -409,17 +409,33 @@ termh_render_figlet() {
                 print "FIGlet font does not contain the ASCII glyph set" > "/dev/stderr"
                 exit 1
             }
+
+            char_count = length(text)
+            total_width = 0
+            for (i = 1; i <= char_count; i++) {
+                ch = substr(text, i, 1)
+                index_no = char_index[ch]
+                if (index_no < 1)
+                    index_no = char_index["?"]
+                char_id[i] = index_no
+                char_width[i] = 0
+                for (r = 1; r <= height; r++)
+                    if (length(glyph[index_no, r]) > char_width[i])
+                        char_width[i] = length(glyph[index_no, r])
+                total_width += char_width[i] + 1
+            }
+            while (char_count > 1 && total_width > maxcols) {
+                total_width -= char_width[char_count] + 1
+                char_count--
+            }
+
             for (r = 1; r <= height; r++) {
                 output = ""
-                for (i = 1; i <= length(text); i++) {
-                    ch = substr(text, i, 1)
-                    index_no = char_index[ch]
-                    if (index_no < 1)
-                        index_no = char_index["?"]
-                    row = glyph[index_no, r]
+                for (i = 1; i <= char_count; i++) {
+                    row = glyph[char_id[i], r]
                     for (k = 1; k <= length(row); k++) {
                         cell = substr(row, k, 1)
-                        if (cell == hardblank)
+                        if (cell == hardblank || cell ~ /[[:cntrl:]]/)
                             cell = " "
                         output = output cell
                     }
@@ -479,12 +495,20 @@ termh_install_design() {
 }
 
 termh_render_banner() {
-    local name="$1" color="$2" design="$TERMH_DESIGN_DIR/current.flf"
+    local name="$1" color="$2" design="$TERMH_DESIGN_DIR/current.flf" width
     [ -s "$design" ] || return 1
     termh_ensure_renderer || return 1
     [ -n "$name" ] || name="Termux"
+    # FIGlet's basic ASCII glyph set cannot represent Bengali; use the safe simple banner instead.
+    if printf '%s' "$name" | LC_ALL=C grep -q '[^ -~]'; then
+        return 1
+    fi
+    width=80
+    if [ -n "${COLUMNS:-}" ]; then
+        case "$COLUMNS" in *[!0-9]*) ;; *) width="$COLUMNS" ;; esac
+    fi
     printf '\033[38;5;%sm' "$color"
-    termh_render_figlet "$name" "$design"
+    termh_render_figlet "$name" "$design" "$width"
     local status=$?
     printf '%s\n' "$RESET"
     return "$status"
