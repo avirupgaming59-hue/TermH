@@ -342,6 +342,12 @@ termh_install_design() {
         *) printf 'এই design source অনুমোদিত নয়।\n'; return 1 ;;
     esac
     if ! termh_ensure_figlet; then printf 'FIGlet renderer ছাড়া external design ব্যবহার করা যাবে না।\n'; return 1; fi
+    encoded_file="$(jq -nr --arg value "$file" '$value | @uri')"
+    case "$provider" in
+        xero) url="https://raw.githubusercontent.com/xero/figlet-fonts/main/$encoded_file" ;;
+        phracker) url="https://raw.githubusercontent.com/phracker/figlet-fonts/master/$encoded_file" ;;
+        phm) url="https://raw.githubusercontent.com/PhMajerus/FIGfonts/main/fonts/$encoded_file" ;;
+    esac
     tmp="$(mktemp "$TERMH_CATALOG_DIR/tmp/design.XXXXXX")" || return 1
     printf '\nDesign "%s" download হচ্ছে...\n' "$(printf '%s' "$file" | sed 's/\.flf$//')"
     if ! termh_api_download "$url" "$tmp"; then
@@ -361,18 +367,21 @@ termh_install_design() {
     label="$(printf '%s' "$file" | sed 's/\.flf$//') [$provider]"
     printf '%s\n' "$id" > "$CONFIG_DIR/design-id"
     printf '%s\n' "$label" > "$CONFIG_DIR/design-name"
-    printf '%s\n' "$palette" > "$CONFIG_DIR/design-style"
+    printf '%s\n' "$palette" > "$CONFIG_DIR/style"
     printf '\nBanner design সক্রিয়: %s\n' "$label"
     termh_render_banner "$(read_value "$CONFIG_DIR/name")" "$(style_code "$palette")" || :
 }
 
 termh_render_banner() {
-    local name="$1" color="$2" design="$TERMH_DESIGN_DIR/current.flf" width
+    local name="$1" color="$2" design="$TERMH_DESIGN_DIR/current.flf" width candidate
     [ -s "$design" ] || return 1
     command -v figlet >/dev/null 2>&1 || return 1
-    [ -n "$name" ] || name="$USER"
+    [ -n "$name" ] || name="Termux"
     width=80
-    [ -n "$COLUMNS" ] && width="$COLUMNS"
+    if command -v tput >/dev/null 2>&1; then
+        candidate="$(tput cols 2>/dev/null || printf '80')"
+        case "$candidate" in *[!0-9]*|'') ;; *) width="$candidate" ;; esac
+    fi
     printf '\033[38;5;%sm' "$color"
     figlet -w "$width" -f "$design" "$name"
     local status=$?
