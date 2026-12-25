@@ -220,27 +220,42 @@ termh_browse_file() {
     local title="$1" source_file="$2" provider="$3"
     local result_file="$TERMH_CATALOG_DIR/tmp/results.$$"
     local query="" page=1 total start end command row selected item_id
+    local pages page_start page_end
     while :; do
-        if [ -n "$query" ]; then grep -iF -- "$query" "$source_file" > "$result_file" || :
-        else cp "$source_file" "$result_file"
+        if [ -n "$query" ]; then
+            grep -iF -- "$query" "$source_file" > "$result_file" || :
+        else
+            cp "$source_file" "$result_file"
         fi
         total="$(wc -l < "$result_file" | tr -d '[:space:]')"
         [ -n "$total" ] || total=0
         if [ "$total" -eq 0 ]; then
             printf '\nNo matching entries found.\n'
         else
-            start=$(( (page - 1) * TERMH_PAGE_SIZE + 1 ))
-            end=$(( start + TERMH_PAGE_SIZE - 1 ))
-            printf '\n===== %s | Page %s | Total %s =====\n' "$title" "$page" "$total"
-            awk -F '\t' -v s="$start" -v e="$end" 'NR >= s && NR <= e {printf " [%2d] %s\n", NR-s+1, $2}' "$result_file"
+            pages=$(( (total + TERMH_PAGE_SIZE - 1) / TERMH_PAGE_SIZE ))
+            page_start=$(( (page - 1) * TERMH_PAGE_SIZE + 1 ))
+            page_end=$(( page_start + TERMH_PAGE_SIZE - 1 ))
+            [ "$page_end" -gt "$total" ] && page_end="$total"
+            printf '\n===== %s =====\n' "$title"
+            printf 'Page %s/%s | Entries %s-%s of %s | 50 per page\n' "$page" "$pages" "$page_start" "$page_end" "$total"
+            awk -F '\t' -v s="$page_start" -v e="$page_end" \
+                'NR >= s && NR <= e {printf " [%2d] %s\n", NR-s+1, $2}' "$result_file"
             printf '%s\n' '----------------------------------------'
         fi
         printf '[number] Select  [n] Next  [p] Previous  [s] Search  [b] Back\n'
         read -r -p 'Catalog > ' command || break
         case "$command" in
             b|B|q|Q|0) break ;;
-            n|N) [ "$((page * TERMH_PAGE_SIZE))" -lt "$total" ] && page=$((page + 1)) ;;
-            p|P) [ "$page" -gt 1 ] && page=$((page - 1)) ;;
+            n|N)
+                if [ "$((page * TERMH_PAGE_SIZE))" -lt "$total" ]; then
+                    page=$((page + 1))
+                fi
+                ;;
+            p|P)
+                if [ "$page" -gt 1 ]; then
+                    page=$((page - 1))
+                fi
+                ;;
             s|S)
                 read -r -p 'Search by name: ' query || query=""
                 query="$(clean_name "$query")"
@@ -250,7 +265,8 @@ termh_browse_file() {
                 case "$command" in *[!0-9]*|'') printf 'Invalid selection.\n'; continue ;; esac
                 selected=$(( (page - 1) * TERMH_PAGE_SIZE + command ))
                 if [ "$command" -lt 1 ] || [ "$command" -gt "$TERMH_PAGE_SIZE" ] || [ "$selected" -gt "$total" ]; then
-                    printf 'That number is not on this page.\n'; continue
+                    printf 'That number is not on this page.\n'
+                    continue
                 fi
                 row="$(awk -v n="$selected" 'NR == n { print; exit }' "$result_file")"
                 item_id="$(printf '%s' "$row" | cut -f1)"
