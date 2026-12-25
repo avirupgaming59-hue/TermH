@@ -217,10 +217,31 @@ termh_install_nerd_font() {
         printf 'The font archive is unexpectedly large. Installation was cancelled.\n'
         return 1
     fi
-    # Nerd Fonts archives are not uniform: some families ship OTF rather
-    # than TTF, and some use the newer NFM short-name suffix. Prefer Regular
-    # Mono files, accepting both OpenType and TrueType containers.
-    entry="$(tar -tJf "$archive" 2>/dev/null | grep -Ei '(^|/)[^/]*NerdFontMono[-_]?Regular\.(ttf|otf)
+    # Select a usable font by inspecting the archive instead of assuming one filename.
+    # Prefer explicit Nerd Font Mono Regular files, then other Mono Regular names,
+    # then Regular styles, and finally any TTF/OTF in the selected family archive.
+    entry="$(tar -tJf "$archive" 2>/dev/null | awk '
+        {
+            base=$0
+            sub(/^.*\\//, "", base)
+            name=tolower(base)
+            if (name !~ /\\.(ttf|otf)$/) next
+            score=99
+            if (name ~ /nerdfontmono.*regular|regular.*nerdfontmono/) score=1
+            else if (name ~ /nfm.*regular|regular.*nfm/) score=2
+            else if (name ~ /mono.*regular|regular.*mono/) score=3
+            else if (name ~ /regular/) score=4
+            else if (name ~ /mono/) score=5
+            else score=6
+            if (score < best) { best=score; selected=$0 }
+        }
+        END { if (selected != "") print selected }
+    ')"
+    if [ -z "$entry" ]; then
+        rm -f "$archive" "$font_tmp"
+        printf 'No usable TTF/OTF font file was found inside this family archive.\\n'
+        return 1
+    fi
     printf 'Extracting Mono Regular font...\n'
     if ! tar -xJOf "$archive" "$entry" > "$font_tmp"; then
         rm -f "$archive" "$font_tmp"
