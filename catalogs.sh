@@ -353,13 +353,83 @@ termh_fonts_menu() {
     done
 }
 
-termh_ensure_figlet() {
-    if command -v figlet >/dev/null 2>&1; then return 0; fi
-    if ! command -v pkg >/dev/null 2>&1; then printf 'FIGlet renderer পাওয়া যায়নি।\n'; return 1; fi
-    read -r -p 'Banner design render করতে figlet package প্রয়োজন। Install করব? [Y/n] ' answer || return 1
-    case "$answer" in n|N|no|NO) return 1 ;; esac
-    pkg install figlet -y || return 1
-    command -v figlet >/dev/null 2>&1
+termh_ensure_renderer() {
+    if ! command -v awk >/dev/null 2>&1; then
+        printf 'এই Termux environment-এ awk নেই; design renderer চালানো যাচ্ছে না।\n'
+        return 1
+    fi
+    return 0
+}
+
+# Render FIGlet .flf text-font files with awk. No downloaded executable is run.
+termh_render_figlet() {
+    local text="$1" font="$2"
+    awk -v text="$text" '
+        FNR == 1 {
+            sub(/\r$/, "")
+            split($0, header)
+            height = header[2] + 0
+            comment_count = header[6] + 0
+            hardblank = substr(header[1], 6, 1)
+            if (height < 1 || height > 32 || comment_count < 0) {
+                print "Invalid FIGlet font header" > "/dev/stderr"
+                bad = 1
+                exit
+            }
+            for (code = 32; code <= 126; code++)
+                char_index[sprintf("%c", code)] = code - 31
+            next
+        }
+        FNR <= comment_count + 1 { next }
+        {
+            sub(/\r$/, "")
+            if (glyph_count >= 95)
+                next
+            if (row_index == 0 && endmark == "")
+                endmark = substr($0, length($0), 1)
+
+            line = $0
+            if (length(line) > 0)
+                sub(endmark "$", "", line)
+            if (row_index == height - 1 && length(line) > 0 &&
+                substr(line, length(line), 1) == endmark)
+                sub(endmark "$", "", line)
+
+            glyph[glyph_count + 1, row_index + 1] = line
+            row_index++
+            if (row_index >= height) {
+                glyph_count++
+                row_index = 0
+            }
+        }
+        END {
+            if (bad)
+                exit 1
+            if (height < 1 || glyph_count < 95) {
+                print "FIGlet font does not contain the ASCII glyph set" > "/dev/stderr"
+                exit 1
+            }
+            for (r = 1; r <= height; r++) {
+                output = ""
+                for (i = 1; i <= length(text); i++) {
+                    ch = substr(text, i, 1)
+                    index_no = char_index[ch]
+                    if (index_no < 1)
+                        index_no = char_index["?"]
+                    row = glyph[index_no, r]
+                    for (k = 1; k <= length(row); k++) {
+                        cell = substr(row, k, 1)
+                        if (cell == hardblank)
+                            cell = " "
+                        output = output cell
+                    }
+                    output = output " "
+                }
+                sub(/[ \t]+$/, "", output)
+                print output
+            }
+        }
+    ' "$font"
 }
 
 termh_install_design() {
@@ -379,7 +449,7 @@ termh_install_design() {
         phm) ;;
         *) printf 'এই design source অনুমোদিত নয়।\n'; return 1 ;;
     esac
-    if ! termh_ensure_figlet; then printf 'FIGlet renderer ছাড়া external design ব্যবহার করা যাবে না।\n'; return 1; fi
+    if ! termh_ensure_renderer; then return 1; fi
     encoded_file="$(jq -nr --arg value "$file" '$value | @uri')"
     case "$provider" in
         xero) url="https://raw.githubusercontent.com/xero/figlet-fonts/main/$encoded_file" ;;
@@ -409,17 +479,12 @@ termh_install_design() {
 }
 
 termh_render_banner() {
-    local name="$1" color="$2" design="$TERMH_DESIGN_DIR/current.flf" width candidate
+    local name="$1" color="$2" design="$TERMH_DESIGN_DIR/current.flf"
     [ -s "$design" ] || return 1
-    command -v figlet >/dev/null 2>&1 || return 1
+    termh_ensure_renderer || return 1
     [ -n "$name" ] || name="Termux"
-    width=80
-    if command -v tput >/dev/null 2>&1; then
-        candidate="$(tput cols 2>/dev/null || printf '80')"
-        case "$candidate" in *[!0-9]*|'') ;; *) width="$candidate" ;; esac
-    fi
     printf '\033[38;5;%sm' "$color"
-    figlet -w "$width" -f "$design" "$name"
+    termh_render_figlet "$name" "$design"
     local status=$?
     printf '%s\n' "$RESET"
     return "$status"
