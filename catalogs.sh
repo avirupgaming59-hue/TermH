@@ -217,10 +217,562 @@ termh_install_nerd_font() {
         printf 'The font archive is unexpectedly large. Installation was cancelled.\n'
         return 1
     fi
-    entry="$(tar -tJf "$archive" 2>/dev/null | grep -E '(^|/)[^/]*NerdFontMono-Regular\.ttf$' | head -n 1)"
+    # Nerd Fonts archives are not uniform: some families ship OTF rather
+    # than TTF, and some use the newer NFM short-name suffix. Prefer Regular
+    # Mono files, accepting both OpenType and TrueType containers.
+    entry="$(tar -tJf "$archive" 2>/dev/null | grep -Ei '(^|/)[^/]*NerdFontMono[-_]?Regular\.(ttf|otf)
+    printf 'Extracting Mono Regular font...\n'
+    if ! tar -xJOf "$archive" "$entry" > "$font_tmp"; then
+        rm -f "$archive" "$font_tmp"
+        printf 'Could not extract the selected font.\n'
+        return 1
+    fi
+    rm -f "$archive"
+    if termh_commit_font_file "$font_tmp" "$label" "Nerd Fonts"; then status=0; else status=$?; fi
+    rm -f "$font_tmp"
+    return "$status"
+}
+
+termh_install_google_font() {
+    local slug="$1" folder meta filename label url candidate found=0
+    case "$slug" in ""|*[!a-z0-9]*) printf 'Invalid Google Fonts family ID.\n'; return 1 ;; esac
+    meta="$TERMH_CATALOG_DIR/tmp/google-meta.pb"
+    for candidate in ofl apache ufl; do
+        url="https://raw.githubusercontent.com/google/fonts/main/$candidate/$slug/METADATA.pb"
+        if termh_download_url "$url" "$meta"; then
+            folder="$candidate"
+            found=1
+            break
+        fi
+    done
+    if [ "$found" -ne 1 ]; then
+        printf 'Could not find this family in the official Google Fonts source directories.\n'
+        return 1
+    fi
+    if ! grep -Eq '^category: "MONOSPACE"$' "$meta"; then
+        printf 'This family is not MONOSPACE and cannot be safely used as a terminal font.\n'
+        return 1
+    fi
+    filename="$(awk -F '"' '
+        /^fonts \{/ { inside=1; style=""; weight="" }
+        inside && /style: "normal"/ { style="normal" }
+        inside && /weight: 400/ { weight="400" }
+        inside && /filename: "/ && style=="normal" && weight=="400" { print $2; exit }
+    ' "$meta")"
+    if [ -z "$filename" ]; then
+        filename="$(sed -n 's/^[[:space:]]*filename: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
+    fi
+    if [ -z "$filename" ]; then
+        printf 'No downloadable TTF was declared for this family.\n'
+        return 1
+    fi
+    label="$(sed -n 's/^name: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
+    [ -n "$label" ] || label="$slug"
+    filename="$(printf '%s' "$filename" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/$filename"
+    if termh_install_font_url "$url" "$label" "Google Fonts"; then
+        return 0
+    fi
+
+    # Google stores manually hinted static files in a subdirectory for some families.
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/static/$filename"
+    termh_install_font_url "$url" "$label" "Google Fonts"
+}
+
+termh_catalog_build_fonts() {
+    local provider="$1" out="$2"
+    : > "$out"
+    case "$provider" in
+        nerd)
+            termh_ensure_nerd_catalog || return 1
+            cp "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$out"
+            ;;
+        google)
+            termh_ensure_google_catalog || return 1
+            cp "$TERMH_CATALOG_DIR/google-families.tsv" "$out"
+            ;;
+        *) return 1 ;;
+    esac
+    [ -s "$out" ]
+}
+
+termh_browse_file() {
+    local title="$1" source_file="$2" provider="$3"
+    local result_file="$TERMH_CATALOG_DIR/tmp/results.$$"
+    local query="" page=1 total start end command row selected item_id
+    local pages page_start page_end
+    while :; do
+        if [ -n "$query" ]; then
+            grep -iF -- "$query" "$source_file" > "$result_file" || :
+        else
+            cp "$source_file" "$result_file"
+        fi
+        total="$(wc -l < "$result_file" | tr -d '[:space:]')"
+        [ -n "$total" ] || total=0
+        if [ "$total" -eq 0 ]; then
+            printf '\nNo matching entries found.\n'
+        else
+            pages=$(( (total + TERMH_PAGE_SIZE - 1) / TERMH_PAGE_SIZE ))
+            page_start=$(( (page - 1) * TERMH_PAGE_SIZE + 1 ))
+            page_end=$(( page_start + TERMH_PAGE_SIZE - 1 ))
+            [ "$page_end" -gt "$total" ] && page_end="$total"
+            printf '\n===== %s =====\n' "$title"
+            printf 'Page %s/%s | Entries %s-%s of %s | 50 per page\n' "$page" "$pages" "$page_start" "$page_end" "$total"
+            awk -F '\t' -v s="$page_start" -v e="$page_end" \
+                'NR >= s && NR <= e {printf " [%2d] %s\n", NR-s+1, $2}' "$result_file"
+            printf '%s\n' '----------------------------------------'
+        fi
+        printf '[number] Select  [n] Next  [p] Previous  [s] Search  [b] Back\n'
+        read -r -p 'Catalog > ' command || break
+        case "$command" in
+            b|B|q|Q|0) break ;;
+            n|N)
+                if [ "$((page * TERMH_PAGE_SIZE))" -lt "$total" ]; then
+                    page=$((page + 1))
+                fi
+                ;;
+            p|P)
+                if [ "$page" -gt 1 ]; then
+                    page=$((page - 1))
+                fi
+                ;;
+            s|S)
+                read -r -p 'Search by name: ' query || query=""
+                query="$(clean_name "$query")"
+                page=1
+                ;;
+            *)
+                case "$command" in *[!0-9]*|'') printf 'Invalid selection.\n'; continue ;; esac
+                selected=$(( (page - 1) * TERMH_PAGE_SIZE + command ))
+                if [ "$command" -lt 1 ] || [ "$command" -gt "$TERMH_PAGE_SIZE" ] || [ "$selected" -gt "$total" ]; then
+                    printf 'That number is not on this page.\n'
+                    continue
+                fi
+                row="$(awk -v n="$selected" 'NR == n { print; exit }' "$result_file")"
+                item_id="$(printf '%s' "$row" | cut -f1)"
+                case "$provider" in
+                    nerd) termh_install_nerd_font "$item_id" ;;
+                    google) termh_install_google_font "$item_id" ;;
+                esac
+                pause
+                break
+                ;;
+        esac
+    done
+    rm -f "$result_file"
+}
+
+termh_fonts_menu() {
+    local choice list="$TERMH_CATALOG_DIR/tmp/font-list.tsv" total
+    termh_catalog_tools || return 0
+    while :; do
+        printf '\n========== FONT CATALOGS ==========\n'
+        printf ' [1] Nerd Fonts Mono families (live release catalog)\n'
+        printf ' [2] Google Fonts families (2,000+ current families)\n'
+        printf ' [3] Refresh catalogs\n'
+        printf ' [0] Back\n'
+        read -r -p 'Fonts > ' choice || break
+        case "$choice" in
+            1)
+                if termh_catalog_build_fonts nerd "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Nerd Fonts Mono families ($total)" "$list" nerd
+                else
+                    printf 'Could not build the Nerd Fonts catalog.\n'
+                    pause
+                fi
+                ;;
+            2)
+                if ! termh_catalog_require_jq; then
+                    pause
+                    continue
+                fi
+                if termh_catalog_build_fonts google "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Google Fonts families ($total)" "$list" google
+                else
+                    printf 'Could not build the Google Fonts catalog.\n'
+                    pause
+                fi
+                ;;
+            3) termh_refresh_catalogs ;;
+            0) break ;;
+            *) printf 'Invalid selection.\n' ;;
+        esac
+    done
+}
+ | head -n 1)"
+    if [ -z "$entry" ]; then
+        entry="$(tar -tJf "$archive" 2>/dev/null | grep -Ei '(^|/)[^/]*NFM[-_]?Regular\.(ttf|otf)
+    printf 'Extracting Mono Regular font...\n'
+    if ! tar -xJOf "$archive" "$entry" > "$font_tmp"; then
+        rm -f "$archive" "$font_tmp"
+        printf 'Could not extract the selected font.\n'
+        return 1
+    fi
+    rm -f "$archive"
+    if termh_commit_font_file "$font_tmp" "$label" "Nerd Fonts"; then status=0; else status=$?; fi
+    rm -f "$font_tmp"
+    return "$status"
+}
+
+termh_install_google_font() {
+    local slug="$1" folder meta filename label url candidate found=0
+    case "$slug" in ""|*[!a-z0-9]*) printf 'Invalid Google Fonts family ID.\n'; return 1 ;; esac
+    meta="$TERMH_CATALOG_DIR/tmp/google-meta.pb"
+    for candidate in ofl apache ufl; do
+        url="https://raw.githubusercontent.com/google/fonts/main/$candidate/$slug/METADATA.pb"
+        if termh_download_url "$url" "$meta"; then
+            folder="$candidate"
+            found=1
+            break
+        fi
+    done
+    if [ "$found" -ne 1 ]; then
+        printf 'Could not find this family in the official Google Fonts source directories.\n'
+        return 1
+    fi
+    if ! grep -Eq '^category: "MONOSPACE"$' "$meta"; then
+        printf 'This family is not MONOSPACE and cannot be safely used as a terminal font.\n'
+        return 1
+    fi
+    filename="$(awk -F '"' '
+        /^fonts \{/ { inside=1; style=""; weight="" }
+        inside && /style: "normal"/ { style="normal" }
+        inside && /weight: 400/ { weight="400" }
+        inside && /filename: "/ && style=="normal" && weight=="400" { print $2; exit }
+    ' "$meta")"
+    if [ -z "$filename" ]; then
+        filename="$(sed -n 's/^[[:space:]]*filename: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
+    fi
+    if [ -z "$filename" ]; then
+        printf 'No downloadable TTF was declared for this family.\n'
+        return 1
+    fi
+    label="$(sed -n 's/^name: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
+    [ -n "$label" ] || label="$slug"
+    filename="$(printf '%s' "$filename" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/$filename"
+    if termh_install_font_url "$url" "$label" "Google Fonts"; then
+        return 0
+    fi
+
+    # Google stores manually hinted static files in a subdirectory for some families.
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/static/$filename"
+    termh_install_font_url "$url" "$label" "Google Fonts"
+}
+
+termh_catalog_build_fonts() {
+    local provider="$1" out="$2"
+    : > "$out"
+    case "$provider" in
+        nerd)
+            termh_ensure_nerd_catalog || return 1
+            cp "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$out"
+            ;;
+        google)
+            termh_ensure_google_catalog || return 1
+            cp "$TERMH_CATALOG_DIR/google-families.tsv" "$out"
+            ;;
+        *) return 1 ;;
+    esac
+    [ -s "$out" ]
+}
+
+termh_browse_file() {
+    local title="$1" source_file="$2" provider="$3"
+    local result_file="$TERMH_CATALOG_DIR/tmp/results.$$"
+    local query="" page=1 total start end command row selected item_id
+    local pages page_start page_end
+    while :; do
+        if [ -n "$query" ]; then
+            grep -iF -- "$query" "$source_file" > "$result_file" || :
+        else
+            cp "$source_file" "$result_file"
+        fi
+        total="$(wc -l < "$result_file" | tr -d '[:space:]')"
+        [ -n "$total" ] || total=0
+        if [ "$total" -eq 0 ]; then
+            printf '\nNo matching entries found.\n'
+        else
+            pages=$(( (total + TERMH_PAGE_SIZE - 1) / TERMH_PAGE_SIZE ))
+            page_start=$(( (page - 1) * TERMH_PAGE_SIZE + 1 ))
+            page_end=$(( page_start + TERMH_PAGE_SIZE - 1 ))
+            [ "$page_end" -gt "$total" ] && page_end="$total"
+            printf '\n===== %s =====\n' "$title"
+            printf 'Page %s/%s | Entries %s-%s of %s | 50 per page\n' "$page" "$pages" "$page_start" "$page_end" "$total"
+            awk -F '\t' -v s="$page_start" -v e="$page_end" \
+                'NR >= s && NR <= e {printf " [%2d] %s\n", NR-s+1, $2}' "$result_file"
+            printf '%s\n' '----------------------------------------'
+        fi
+        printf '[number] Select  [n] Next  [p] Previous  [s] Search  [b] Back\n'
+        read -r -p 'Catalog > ' command || break
+        case "$command" in
+            b|B|q|Q|0) break ;;
+            n|N)
+                if [ "$((page * TERMH_PAGE_SIZE))" -lt "$total" ]; then
+                    page=$((page + 1))
+                fi
+                ;;
+            p|P)
+                if [ "$page" -gt 1 ]; then
+                    page=$((page - 1))
+                fi
+                ;;
+            s|S)
+                read -r -p 'Search by name: ' query || query=""
+                query="$(clean_name "$query")"
+                page=1
+                ;;
+            *)
+                case "$command" in *[!0-9]*|'') printf 'Invalid selection.\n'; continue ;; esac
+                selected=$(( (page - 1) * TERMH_PAGE_SIZE + command ))
+                if [ "$command" -lt 1 ] || [ "$command" -gt "$TERMH_PAGE_SIZE" ] || [ "$selected" -gt "$total" ]; then
+                    printf 'That number is not on this page.\n'
+                    continue
+                fi
+                row="$(awk -v n="$selected" 'NR == n { print; exit }' "$result_file")"
+                item_id="$(printf '%s' "$row" | cut -f1)"
+                case "$provider" in
+                    nerd) termh_install_nerd_font "$item_id" ;;
+                    google) termh_install_google_font "$item_id" ;;
+                esac
+                pause
+                break
+                ;;
+        esac
+    done
+    rm -f "$result_file"
+}
+
+termh_fonts_menu() {
+    local choice list="$TERMH_CATALOG_DIR/tmp/font-list.tsv" total
+    termh_catalog_tools || return 0
+    while :; do
+        printf '\n========== FONT CATALOGS ==========\n'
+        printf ' [1] Nerd Fonts Mono families (live release catalog)\n'
+        printf ' [2] Google Fonts families (2,000+ current families)\n'
+        printf ' [3] Refresh catalogs\n'
+        printf ' [0] Back\n'
+        read -r -p 'Fonts > ' choice || break
+        case "$choice" in
+            1)
+                if termh_catalog_build_fonts nerd "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Nerd Fonts Mono families ($total)" "$list" nerd
+                else
+                    printf 'Could not build the Nerd Fonts catalog.\n'
+                    pause
+                fi
+                ;;
+            2)
+                if ! termh_catalog_require_jq; then
+                    pause
+                    continue
+                fi
+                if termh_catalog_build_fonts google "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Google Fonts families ($total)" "$list" google
+                else
+                    printf 'Could not build the Google Fonts catalog.\n'
+                    pause
+                fi
+                ;;
+            3) termh_refresh_catalogs ;;
+            0) break ;;
+            *) printf 'Invalid selection.\n' ;;
+        esac
+    done
+}
+ | head -n 1)"
+    fi
+    if [ -z "$entry" ]; then
+        entry="$(tar -tJf "$archive" 2>/dev/null | grep -Ei '(^|/)[^/]*NerdFontMono[^/]*Regular[^/]*\.(ttf|otf)
+    printf 'Extracting Mono Regular font...\n'
+    if ! tar -xJOf "$archive" "$entry" > "$font_tmp"; then
+        rm -f "$archive" "$font_tmp"
+        printf 'Could not extract the selected font.\n'
+        return 1
+    fi
+    rm -f "$archive"
+    if termh_commit_font_file "$font_tmp" "$label" "Nerd Fonts"; then status=0; else status=$?; fi
+    rm -f "$font_tmp"
+    return "$status"
+}
+
+termh_install_google_font() {
+    local slug="$1" folder meta filename label url candidate found=0
+    case "$slug" in ""|*[!a-z0-9]*) printf 'Invalid Google Fonts family ID.\n'; return 1 ;; esac
+    meta="$TERMH_CATALOG_DIR/tmp/google-meta.pb"
+    for candidate in ofl apache ufl; do
+        url="https://raw.githubusercontent.com/google/fonts/main/$candidate/$slug/METADATA.pb"
+        if termh_download_url "$url" "$meta"; then
+            folder="$candidate"
+            found=1
+            break
+        fi
+    done
+    if [ "$found" -ne 1 ]; then
+        printf 'Could not find this family in the official Google Fonts source directories.\n'
+        return 1
+    fi
+    if ! grep -Eq '^category: "MONOSPACE"$' "$meta"; then
+        printf 'This family is not MONOSPACE and cannot be safely used as a terminal font.\n'
+        return 1
+    fi
+    filename="$(awk -F '"' '
+        /^fonts \{/ { inside=1; style=""; weight="" }
+        inside && /style: "normal"/ { style="normal" }
+        inside && /weight: 400/ { weight="400" }
+        inside && /filename: "/ && style=="normal" && weight=="400" { print $2; exit }
+    ' "$meta")"
+    if [ -z "$filename" ]; then
+        filename="$(sed -n 's/^[[:space:]]*filename: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
+    fi
+    if [ -z "$filename" ]; then
+        printf 'No downloadable TTF was declared for this family.\n'
+        return 1
+    fi
+    label="$(sed -n 's/^name: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
+    [ -n "$label" ] || label="$slug"
+    filename="$(printf '%s' "$filename" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/$filename"
+    if termh_install_font_url "$url" "$label" "Google Fonts"; then
+        return 0
+    fi
+
+    # Google stores manually hinted static files in a subdirectory for some families.
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/static/$filename"
+    termh_install_font_url "$url" "$label" "Google Fonts"
+}
+
+termh_catalog_build_fonts() {
+    local provider="$1" out="$2"
+    : > "$out"
+    case "$provider" in
+        nerd)
+            termh_ensure_nerd_catalog || return 1
+            cp "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$out"
+            ;;
+        google)
+            termh_ensure_google_catalog || return 1
+            cp "$TERMH_CATALOG_DIR/google-families.tsv" "$out"
+            ;;
+        *) return 1 ;;
+    esac
+    [ -s "$out" ]
+}
+
+termh_browse_file() {
+    local title="$1" source_file="$2" provider="$3"
+    local result_file="$TERMH_CATALOG_DIR/tmp/results.$$"
+    local query="" page=1 total start end command row selected item_id
+    local pages page_start page_end
+    while :; do
+        if [ -n "$query" ]; then
+            grep -iF -- "$query" "$source_file" > "$result_file" || :
+        else
+            cp "$source_file" "$result_file"
+        fi
+        total="$(wc -l < "$result_file" | tr -d '[:space:]')"
+        [ -n "$total" ] || total=0
+        if [ "$total" -eq 0 ]; then
+            printf '\nNo matching entries found.\n'
+        else
+            pages=$(( (total + TERMH_PAGE_SIZE - 1) / TERMH_PAGE_SIZE ))
+            page_start=$(( (page - 1) * TERMH_PAGE_SIZE + 1 ))
+            page_end=$(( page_start + TERMH_PAGE_SIZE - 1 ))
+            [ "$page_end" -gt "$total" ] && page_end="$total"
+            printf '\n===== %s =====\n' "$title"
+            printf 'Page %s/%s | Entries %s-%s of %s | 50 per page\n' "$page" "$pages" "$page_start" "$page_end" "$total"
+            awk -F '\t' -v s="$page_start" -v e="$page_end" \
+                'NR >= s && NR <= e {printf " [%2d] %s\n", NR-s+1, $2}' "$result_file"
+            printf '%s\n' '----------------------------------------'
+        fi
+        printf '[number] Select  [n] Next  [p] Previous  [s] Search  [b] Back\n'
+        read -r -p 'Catalog > ' command || break
+        case "$command" in
+            b|B|q|Q|0) break ;;
+            n|N)
+                if [ "$((page * TERMH_PAGE_SIZE))" -lt "$total" ]; then
+                    page=$((page + 1))
+                fi
+                ;;
+            p|P)
+                if [ "$page" -gt 1 ]; then
+                    page=$((page - 1))
+                fi
+                ;;
+            s|S)
+                read -r -p 'Search by name: ' query || query=""
+                query="$(clean_name "$query")"
+                page=1
+                ;;
+            *)
+                case "$command" in *[!0-9]*|'') printf 'Invalid selection.\n'; continue ;; esac
+                selected=$(( (page - 1) * TERMH_PAGE_SIZE + command ))
+                if [ "$command" -lt 1 ] || [ "$command" -gt "$TERMH_PAGE_SIZE" ] || [ "$selected" -gt "$total" ]; then
+                    printf 'That number is not on this page.\n'
+                    continue
+                fi
+                row="$(awk -v n="$selected" 'NR == n { print; exit }' "$result_file")"
+                item_id="$(printf '%s' "$row" | cut -f1)"
+                case "$provider" in
+                    nerd) termh_install_nerd_font "$item_id" ;;
+                    google) termh_install_google_font "$item_id" ;;
+                esac
+                pause
+                break
+                ;;
+        esac
+    done
+    rm -f "$result_file"
+}
+
+termh_fonts_menu() {
+    local choice list="$TERMH_CATALOG_DIR/tmp/font-list.tsv" total
+    termh_catalog_tools || return 0
+    while :; do
+        printf '\n========== FONT CATALOGS ==========\n'
+        printf ' [1] Nerd Fonts Mono families (live release catalog)\n'
+        printf ' [2] Google Fonts families (2,000+ current families)\n'
+        printf ' [3] Refresh catalogs\n'
+        printf ' [0] Back\n'
+        read -r -p 'Fonts > ' choice || break
+        case "$choice" in
+            1)
+                if termh_catalog_build_fonts nerd "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Nerd Fonts Mono families ($total)" "$list" nerd
+                else
+                    printf 'Could not build the Nerd Fonts catalog.\n'
+                    pause
+                fi
+                ;;
+            2)
+                if ! termh_catalog_require_jq; then
+                    pause
+                    continue
+                fi
+                if termh_catalog_build_fonts google "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Google Fonts families ($total)" "$list" google
+                else
+                    printf 'Could not build the Google Fonts catalog.\n'
+                    pause
+                fi
+                ;;
+            3) termh_refresh_catalogs ;;
+            0) break ;;
+            *) printf 'Invalid selection.\n' ;;
+        esac
+    done
+}
+ | head -n 1)"
+    fi
     if [ -z "$entry" ]; then
         rm -f "$archive" "$font_tmp"
-        printf 'No Mono Regular TTF was found inside this archive.\n'
+        printf 'No compatible Mono Regular TTF/OTF was found inside this archive.\n'
         return 1
     fi
     printf 'Extracting Mono Regular font...\n'
