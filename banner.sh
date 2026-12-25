@@ -13,7 +13,7 @@ termh_banner_clean() {
         sed 's/\x1b\[[0-9;]*[[:alpha:]]//g' |
         tr -d '\000-\037\177')"
     printf '%s' "$cleaned" |
-        LC_CTYPE="\${LC_CTYPE:-\${LANG:-C.UTF-8}}" awk '
+        LC_CTYPE="${LC_CTYPE:-${LANG:-C.UTF-8}}" awk '
             {
                 if (length($0) > 120) $0 = substr($0, 1, 120)
                 printf "%s", $0
@@ -28,7 +28,7 @@ termh_banner_normalize_number() {
     esac
     value="$(printf '%s' "$value" | sed 's/^0*//')"
     [ -n "$value" ] || value=0
-    [ "\${#value}" -le 3 ] || return 1
+    [ "${#value}" -le 3 ] || return 1
     printf '%s' "$value"
 }
 
@@ -203,7 +203,7 @@ termh_render_custom_banner() {
     [ -n "$line1" ] && rows+=("$line1")
     [ -n "$line2" ] && rows+=("$line2")
     if [ "$shell_info" = "1" ]; then
-        shell_label="$(basename "\${SHELL:-}" 2>/dev/null)"
+        shell_label="$(basename "${SHELL:-}" 2>/dev/null)"
         [ -n "$shell_label" ] && rows+=("Shell: $shell_label")
     fi
     if [ "$date_info" = "1" ]; then
