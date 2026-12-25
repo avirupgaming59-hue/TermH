@@ -8,10 +8,28 @@ termh_banner_read() {
 }
 
 termh_banner_clean() {
-    printf '%s' "$1" |
+    local cleaned
+    cleaned="$(printf '%s' "$1" |
         sed 's/\x1b\[[0-9;]*[[:alpha:]]//g' |
-        tr -d '\000-\037\177' |
-        cut -c1-120
+        tr -d '\000-\037\177')"
+    printf '%s' "$cleaned" |
+        LC_CTYPE="\${LC_CTYPE:-\${LANG:-C.UTF-8}}" awk '
+            {
+                if (length($0) > 120) $0 = substr($0, 1, 120)
+                printf "%s", $0
+            }
+        '
+}
+
+termh_banner_normalize_number() {
+    local value="$1"
+    case "$value" in
+        ""|*[!0-9]*) return 1 ;;
+    esac
+    value="$(printf '%s' "$value" | sed 's/^0*//')"
+    [ -n "$value" ] || value=0
+    [ "\${#value}" -le 3 ] || return 1
+    printf '%s' "$value"
 }
 
 termh_banner_write() {
@@ -65,7 +83,10 @@ termh_banner_prompt_side() {
 termh_banner_prompt_width() {
     local value
     read -r -p 'Banner width (20-100 columns): ' value || return 1
-    case "$value" in *[!0-9]*|'') printf 'Enter a number from 20 to 100.\n'; return 1 ;; esac
+    value="$(termh_banner_normalize_number "$value")" || {
+        printf 'Enter a number from 20 to 100.\n'
+        return 1
+    }
     if [ "$value" -lt 20 ] || [ "$value" -gt 100 ]; then
         printf 'Width must be between 20 and 100.\n'
         return 1
@@ -90,7 +111,10 @@ termh_banner_prompt_alignment() {
 termh_banner_prompt_color() {
     local value
     read -r -p 'ANSI 256-color code (0-255): ' value || return 1
-    case "$value" in *[!0-9]*|'') printf 'Enter a number from 0 to 255.\n'; return 1 ;; esac
+    value="$(termh_banner_normalize_number "$value")" || {
+        printf 'Enter a number from 0 to 255.\n'
+        return 1
+    }
     if [ "$value" -gt 255 ]; then printf 'Color code must be between 0 and 255.\n'; return 1; fi
     termh_banner_write color "$value"
     printf 'Saved.\n'
@@ -167,9 +191,9 @@ termh_render_custom_banner() {
     name="$(termh_banner_clean "$(read_value "$CONFIG_DIR/name")")"
     [ -n "$name" ] || name="Termux"
 
-    case "$width" in *[!0-9]*|'') return 1 ;; esac
+    width="$(termh_banner_normalize_number "$width")" || return 1
     [ "$width" -ge 20 ] && [ "$width" -le 100 ] || return 1
-    case "$color" in *[!0-9]*|'') return 1 ;; esac
+    color="$(termh_banner_normalize_number "$color")" || return 1
     [ "$color" -le 255 ] || return 1
     case "$alignment" in left|center|right) ;; *) return 1 ;; esac
     inner=$((width - 4))
@@ -179,7 +203,7 @@ termh_render_custom_banner() {
     [ -n "$line1" ] && rows+=("$line1")
     [ -n "$line2" ] && rows+=("$line2")
     if [ "$shell_info" = "1" ]; then
-        shell_label="$(basename "$SHELL" 2>/dev/null)"
+        shell_label="$(basename "\${SHELL:-}" 2>/dev/null)"
         [ -n "$shell_label" ] && rows+=("Shell: $shell_label")
     fi
     if [ "$date_info" = "1" ]; then
@@ -209,13 +233,21 @@ termh_banner_save_activate() {
     width="$(termh_banner_read width)"
     alignment="$(termh_banner_read alignment)"
     color="$(termh_banner_read color)"
-    case "$width" in *[!0-9]*|'') printf 'Set the banner width first.\n'; return 1 ;; esac
+    width="$(termh_banner_normalize_number "$width")" || {
+        printf 'Set the banner width first.\n'
+        return 1
+    }
     [ "$width" -ge 20 ] && [ "$width" -le 100 ] || {
         printf 'Set a valid banner width first.\n'; return 1;
     }
     case "$alignment" in left|center|right) ;; *) printf 'Select a text alignment first.\n'; return 1 ;; esac
-    case "$color" in *[!0-9]*|'') printf 'Set an ANSI color code first.\n'; return 1 ;; esac
+    color="$(termh_banner_normalize_number "$color")" || {
+        printf 'Set an ANSI color code first.\n'
+        return 1
+    }
     [ "$color" -le 255 ] || { printf 'Set a valid color code first.\n'; return 1; }
+    termh_banner_write width "$width"
+    termh_banner_write color "$color"
     termh_banner_write enabled 1
     printf 'Your custom banner is saved and enabled.\n'
     termh_render_custom_banner 1
