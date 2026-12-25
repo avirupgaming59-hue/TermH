@@ -34,13 +34,15 @@ printf 'TermH files ডাউনলোড হচ্ছে...\n'
 fetch "$REPO_RAW/termh" "$STAGE/termh"
 fetch "$REPO_RAW/init.sh" "$STAGE/init.sh"
 fetch "$REPO_RAW/uninstall.sh" "$STAGE/uninstall.sh"
+fetch "$REPO_RAW/catalogs.sh" "$STAGE/catalogs.sh"
 
 mkdir -p "$APP_DIR/bin" "$APP_DIR/backups" "$HOME/.config/termh"
 cp "$STAGE/termh" "$APP_DIR/bin/termh"
 cp "$STAGE/init.sh" "$APP_DIR/init.sh"
 cp "$STAGE/uninstall.sh" "$APP_DIR/uninstall.sh"
+cp "$STAGE/catalogs.sh" "$APP_DIR/catalogs.sh"
 chmod 700 "$APP_DIR/bin/termh" "$APP_DIR/uninstall.sh"
-chmod 600 "$APP_DIR/init.sh"
+chmod 600 "$APP_DIR/init.sh" "$APP_DIR/catalogs.sh"
 
 add_hook() {
     rc_file="$1"
