@@ -23,7 +23,7 @@ termh_catalog_tools() {
     mkdir -p "$TERMH_CATALOG_DIR" "$TERMH_CATALOG_DIR/tmp"
 }
 
-termh_api_download() {
+termh_download_url() {
     local url="$1" output="$2"
     if command -v curl >/dev/null 2>&1; then
         curl --globoff -A 'TermH-Termux/1.3' -fL --retry 2 --connect-timeout 20 --max-time 300 --silent --show-error "$url" -o "$output"
@@ -32,7 +32,7 @@ termh_api_download() {
     fi
 }
 
-termh_ensure_nerd_tree() {
+termh_ensure_nerd_catalog() {
     local release_tmp="$TERMH_CATALOG_DIR/tmp/nerd-release.html"
     local assets_tmp="$TERMH_CATALOG_DIR/tmp/nerd-assets.html"
     local names_tmp="$TERMH_CATALOG_DIR/tmp/nerd-names"
@@ -42,7 +42,7 @@ termh_ensure_nerd_tree() {
     if [ -s "$TERMH_CATALOG_DIR/nerd-fonts.tsv" ] && [ -s "$TERMH_CATALOG_DIR/nerd-ref" ]; then return 0; fi
     rm -f "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$TERMH_CATALOG_DIR/nerd-ref"
     printf 'Loading the Nerd Fonts catalog from the public releases page...\n'
-    if ! termh_api_download 'https://github.com/ryanoasis/nerd-fonts/releases/latest' "$release_tmp"; then
+    if ! termh_download_url 'https://github.com/ryanoasis/nerd-fonts/releases/latest' "$release_tmp"; then
         printf 'Could not open the public Nerd Fonts releases page.\n'; return 1
     fi
     ref="$(grep -oE 'releases/tag/v[0-9]+(\.[0-9]+)+' "$release_tmp" | head -n 1 | sed 's#^.*/##')"
@@ -53,7 +53,7 @@ termh_ensure_nerd_tree() {
         v[0-9]*.[0-9]*.[0-9]*) ;;
         *) printf 'Could not identify the latest Nerd Fonts release tag.\n'; return 1 ;;
     esac
-    if ! termh_api_download "https://github.com/ryanoasis/nerd-fonts/releases/expanded_assets/$ref" "$assets_tmp"; then
+    if ! termh_download_url "https://github.com/ryanoasis/nerd-fonts/releases/expanded_assets/$ref" "$assets_tmp"; then
         printf 'Could not retrieve the Nerd Fonts release asset list.\n'; return 1
     fi
     grep -oE 'href="[^"]+/releases/download/[^"]+\.tar\.xz"' "$assets_tmp" |
@@ -75,42 +75,60 @@ termh_ensure_nerd_tree() {
     mv "$ref_tmp" "$TERMH_CATALOG_DIR/nerd-ref"
 }
 
-termh_ensure_google_tree() {
-    local root_tmp="$TERMH_CATALOG_DIR/tmp/google-root.json"
-    local ofl_tmp="$TERMH_CATALOG_DIR/tmp/google-ofl.json"
-    local apache_tmp="$TERMH_CATALOG_DIR/tmp/google-apache.json"
-    local ufl_tmp="$TERMH_CATALOG_DIR/tmp/google-ufl.json"
-    local merged_tmp="$TERMH_CATALOG_DIR/tmp/google-tree.json"
-    local ofl_sha apache_sha ufl_sha sha
-    if [ -s "$TERMH_CATALOG_DIR/google-tree.json" ] &&
-       jq -e '.ofl | type == "array"' "$TERMH_CATALOG_DIR/google-tree.json" >/dev/null 2>&1; then return 0; fi
-    rm -f "$TERMH_CATALOG_DIR/google-tree.json"
-    printf 'Loading the Google Fonts catalog (several MB on first use)...\n'
-    if ! termh_api_download 'https://api.github.com/repos/google/fonts/contents?ref=main' "$root_tmp"; then
-        printf 'Could not retrieve Google Fonts repository information.\n'; return 1
+termh_ensure_google_catalog() {
+    local raw_tmp="$TERMH_CATALOG_DIR/tmp/google-metadata.raw"
+    local clean_tmp="$TERMH_CATALOG_DIR/tmp/google-metadata.json"
+    local catalog_tmp="$TERMH_CATALOG_DIR/tmp/google-families.tsv"
+    local url valid=0
+    if [ -s "$TERMH_CATALOG_DIR/google-families.tsv" ] &&
+       [ -s "$TERMH_CATALOG_DIR/google-metadata.json" ] &&
+       jq -e '.familyMetadataList | type == "array"' "$TERMH_CATALOG_DIR/google-metadata.json" >/dev/null 2>&1; then
+        return 0
     fi
-    ofl_sha="$(jq -r '.[] | select(.name == "ofl") | .sha' "$root_tmp" | head -n 1)"
-    apache_sha="$(jq -r '.[] | select(.name == "apache") | .sha' "$root_tmp" | head -n 1)"
-    ufl_sha="$(jq -r '.[] | select(.name == "ufl") | .sha' "$root_tmp" | head -n 1)"
-    for sha in "$ofl_sha" "$apache_sha" "$ufl_sha"; do
-        if ! printf '%s' "$sha" | grep -Eq '^[[:xdigit:]]{40}$'; then
-            printf 'The Google Fonts catalog index could not be validated.\n'; return 1
+    rm -f "$TERMH_CATALOG_DIR/google-families.tsv" "$TERMH_CATALOG_DIR/google-metadata.json"
+    printf 'Loading the Google Fonts live metadata catalog...\n'
+    for url in \
+        'https://fonts.google.com/metadata/fonts' \
+        'https://fonts.sandbox.google.com/metadata/fonts'; do
+        rm -f "$raw_tmp" "$clean_tmp"
+        if ! termh_download_url "$url" "$raw_tmp"; then continue; fi
+        if jq -e '.familyMetadataList | type == "array"' "$raw_tmp" >/dev/null 2>&1; then
+            cp "$raw_tmp" "$clean_tmp"
+        else
+            tail -c +5 "$raw_tmp" > "$clean_tmp"
+        fi
+        if jq -e '.familyMetadataList | type == "array" and length > 0' "$clean_tmp" >/dev/null 2>&1; then
+            valid=1
+            break
         fi
     done
-    termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$ofl_sha?recursive=1" "$ofl_tmp" || return 1
-    termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$apache_sha?recursive=1" "$apache_tmp" || return 1
-    termh_api_download "https://api.github.com/repos/google/fonts/git/trees/$ufl_sha?recursive=1" "$ufl_tmp" || return 1
-    jq -e '.tree | type == "array"' "$ofl_tmp" >/dev/null 2>&1 || return 1
-    jq -e '.tree | type == "array"' "$apache_tmp" >/dev/null 2>&1 || return 1
-    jq -e '.tree | type == "array"' "$ufl_tmp" >/dev/null 2>&1 || return 1
-    jq -n --slurpfile ofl "$ofl_tmp" --slurpfile apache "$apache_tmp" --slurpfile ufl "$ufl_tmp" \
-        '{ofl:$ofl[0].tree, apache:$apache[0].tree, ufl:$ufl[0].tree}' > "$merged_tmp" || return 1
-    mv "$merged_tmp" "$TERMH_CATALOG_DIR/google-tree.json"
+    if [ "$valid" -ne 1 ]; then
+        rm -f "$raw_tmp" "$clean_tmp"
+        printf 'Google Fonts metadata could not be retrieved from either official host.\n'
+        printf 'The current font selection and cached catalogs were left unchanged.\n'
+        return 1
+    fi
+    jq -r '
+        .familyMetadataList[]
+        | select(.family? != null and (.family | type == "string"))
+        | [(.family | ascii_downcase | gsub("[^a-z0-9]"; "")), .family]
+        | select(.[0] != "")
+        | @tsv
+    ' "$clean_tmp" | sort -f -k2,2 -u > "$catalog_tmp" || return 1
+    if [ ! -s "$catalog_tmp" ]; then
+        rm -f "$raw_tmp" "$clean_tmp" "$catalog_tmp"
+        printf 'The Google Fonts metadata contained no usable family names.\n'
+        return 1
+    fi
+    mv "$clean_tmp" "$TERMH_CATALOG_DIR/google-metadata.json"
+    mv "$catalog_tmp" "$TERMH_CATALOG_DIR/google-families.tsv"
+    rm -f "$raw_tmp"
 }
 
 termh_refresh_catalogs() {
     rm -f "$TERMH_CATALOG_DIR/nerd-tree.json" "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$TERMH_CATALOG_DIR/nerd-ref" \
-        "$TERMH_CATALOG_DIR/google-tree.json" "$TERMH_CATALOG_DIR/google-tree-sha"
+        "$TERMH_CATALOG_DIR/google-tree.json" "$TERMH_CATALOG_DIR/google-tree-sha" \
+        "$TERMH_CATALOG_DIR/google-families.tsv" "$TERMH_CATALOG_DIR/google-metadata.json"
     printf 'The font catalog cache has been cleared. It will reload when opened.\n'
 }
 
@@ -153,7 +171,7 @@ termh_install_font_url() {
     local tmp status
     tmp="$(mktemp "$TERMH_CATALOG_DIR/tmp/font.XXXXXX")" || return 1
     printf '\nDownloading %s...\n' "$label"
-    if ! termh_api_download "$url" "$tmp"; then
+    if ! termh_download_url "$url" "$tmp"; then
         rm -f "$tmp"; printf 'Download failed. The current font was not changed.\n'; return 1
     fi
     if termh_commit_font_file "$tmp" "$label" "$provider"; then status=0; else status=$?; fi
@@ -176,7 +194,7 @@ termh_install_nerd_font() {
     }
     url="https://github.com/ryanoasis/nerd-fonts/releases/download/$ref/$family.tar.xz"
     printf '\nDownloading %s archive...\n' "$label"
-    if ! termh_api_download "$url" "$archive"; then
+    if ! termh_download_url "$url" "$archive"; then
         rm -f "$archive" "$font_tmp"
         printf 'The selected Nerd Font archive could not be downloaded.\n'
         return 1
@@ -206,14 +224,21 @@ termh_install_nerd_font() {
 }
 
 termh_install_google_font() {
-    local entry="$1" folder slug meta filename path label encoded url
-    folder="$(printf '%s' "$entry" | cut -d: -f1)"
-    slug="$(printf '%s' "$entry" | cut -d: -f2-)"
-    case "$folder" in ofl|apache|ufl) ;; *) printf 'Invalid Google Fonts source.\n'; return 1 ;; esac
-    case "$slug" in ""|*/*|*..*|*[!a-z0-9-]*) printf 'Invalid Google Fonts family ID.\n'; return 1 ;; esac
+    local slug="$1" folder meta filename label url candidate found=0
+    case "$slug" in ""|*[!a-z0-9]*) printf 'Invalid Google Fonts family ID.\n'; return 1 ;; esac
     meta="$TERMH_CATALOG_DIR/tmp/google-meta.pb"
-    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/METADATA.pb"
-    if ! termh_api_download "$url" "$meta"; then printf 'Could not retrieve metadata for this family.\n'; return 1; fi
+    for candidate in ofl apache ufl; do
+        url="https://raw.githubusercontent.com/google/fonts/main/$candidate/$slug/METADATA.pb"
+        if termh_download_url "$url" "$meta"; then
+            folder="$candidate"
+            found=1
+            break
+        fi
+    done
+    if [ "$found" -ne 1 ]; then
+        printf 'Could not find this family in the official Google Fonts source directories.\n'
+        return 1
+    fi
     if ! grep -Eq '^category: "MONOSPACE"$' "$meta"; then
         printf 'This family is not MONOSPACE and cannot be safely used as a terminal font.\n'
         return 1
@@ -227,18 +252,14 @@ termh_install_google_font() {
     if [ -z "$filename" ]; then
         filename="$(sed -n 's/^[[:space:]]*filename: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
     fi
-    if [ -z "$filename" ]; then printf 'No downloadable TTF was found for this family.\n'; return 1; fi
-    path="$(jq -r --arg folder "$folder" --arg slug "$slug" --arg filename "$filename" '
-        [ .[$folder][] | select(.type == "blob"
-          and (.path | startswith($slug + "/"))
-          and ((.path | split("/") | last) == $filename)) | .path]
-        | .[0] // empty
-    ' "$TERMH_CATALOG_DIR/google-tree.json")"
-    if [ -z "$path" ]; then printf 'The TTF path was not found in the catalog index.\n'; return 1; fi
+    if [ -z "$filename" ]; then
+        printf 'No downloadable TTF was declared for this family.\n'
+        return 1
+    fi
     label="$(sed -n 's/^name: "\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
     [ -n "$label" ] || label="$slug"
-    encoded="$(printf '%s' "$path" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
-    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$encoded"
+    filename="$(printf '%s' "$filename" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/$filename"
     termh_install_font_url "$url" "$label" "Google Fonts"
 }
 
@@ -247,19 +268,12 @@ termh_catalog_build_fonts() {
     : > "$out"
     case "$provider" in
         nerd)
-            termh_ensure_nerd_tree || return 1
+            termh_ensure_nerd_catalog || return 1
             cp "$TERMH_CATALOG_DIR/nerd-fonts.tsv" "$out"
             ;;
         google)
-            termh_ensure_google_tree || return 1
-            {
-                jq -r '.ofl[] | select(.type == "blob" and (.path | endswith("/METADATA.pb")))
-                    | (.path | split("/")[0]) | ["ofl:" + ., .] | @tsv' "$TERMH_CATALOG_DIR/google-tree.json"
-                jq -r '.apache[] | select(.type == "blob" and (.path | endswith("/METADATA.pb")))
-                    | (.path | split("/")[0]) | ["apache:" + ., .] | @tsv' "$TERMH_CATALOG_DIR/google-tree.json"
-                jq -r '.ufl[] | select(.type == "blob" and (.path | endswith("/METADATA.pb")))
-                    | (.path | split("/")[0]) | ["ufl:" + ., .] | @tsv' "$TERMH_CATALOG_DIR/google-tree.json"
-            } | sort -f -k2,2 > "$out"
+            termh_ensure_google_catalog || return 1
+            cp "$TERMH_CATALOG_DIR/google-families.tsv" "$out"
             ;;
         *) return 1 ;;
     esac
