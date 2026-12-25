@@ -283,24 +283,32 @@ termh_browse_file() {
 }
 
 termh_fonts_menu() {
-    local choice list="$TERMH_CATALOG_DIR/tmp/font-list.tsv"
+    local choice list="$TERMH_CATALOG_DIR/tmp/font-list.tsv" total
     termh_catalog_tools || return 0
     while :; do
-        printf '\n========== FONT CATALOG ==========\n'
-        printf ' [1] Nerd Fonts Mono families\n'
-        printf ' [2] Google Fonts families\n'
+        printf '\n========== FONT CATALOGS ==========\n'
+        printf ' [1] Nerd Fonts Mono families (51 current families)\n'
+        printf ' [2] Google Fonts families (2,000+ current families)\n'
         printf ' [3] Refresh catalogs\n'
         printf ' [0] Back\n'
         read -r -p 'Fonts > ' choice || break
         case "$choice" in
             1)
-                if termh_catalog_build_fonts nerd "$list"; then termh_browse_file "Nerd Fonts Mono" "$list" nerd
-                else printf 'Could not build the Nerd Fonts catalog.\n'; pause
+                if termh_catalog_build_fonts nerd "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Nerd Fonts Mono families ($total)" "$list" nerd
+                else
+                    printf 'Could not build the Nerd Fonts catalog.\n'
+                    pause
                 fi
                 ;;
             2)
-                if termh_catalog_build_fonts google "$list"; then termh_browse_file "Google Fonts" "$list" google
-                else printf 'Could not build the Google Fonts catalog.\n'; pause
+                if termh_catalog_build_fonts google "$list"; then
+                    total="$(wc -l < "$list" | tr -d '[:space:]')"
+                    termh_browse_file "Google Fonts families ($total)" "$list" google
+                else
+                    printf 'Could not build the Google Fonts catalog.\n'
+                    pause
                 fi
                 ;;
             3) termh_refresh_catalogs ;;
