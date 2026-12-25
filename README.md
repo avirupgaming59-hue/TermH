@@ -43,7 +43,7 @@ The first catalog visit downloads and caches the upstream index under ~/.termh/c
 
 ## User-controlled banner builder
 
-TermH does **not** include a gallery of pre-designed banners. It does not ship FIGlet design files, fixed banner templates, or preset design-and-colour combinations.
+TermH does **not** include a gallery of pre-designed banners. It does not include a ready-made banner gallery or preset layouts.
 
 The user builds the banner from individual settings:
 
@@ -57,7 +57,7 @@ The user builds the banner from individual settings:
 
 Preview the result, adjust any setting, and choose **Save and enable banner**. The saved configuration is rendered in each new interactive Bash or Zsh session. If no custom banner has been enabled, TermH does not display a pre-made design.
 
-The renderer uses the AWK interpreter available in the Termux environment. It does not install or launch FIGlet, native executables, or any downloaded binary program.
+The renderer uses the AWK interpreter already available in Termux. It does not install or launch downloaded executables or native binary programs.
 
 ## Download URL handling
 
