@@ -6,21 +6,23 @@ TERMH_CATALOG_DIR="$HOME/.termh/catalogs"
 TERMH_PAGE_SIZE=50
 
 termh_catalog_tools() {
-    if ! command -v jq >/dev/null 2>&1; then
-        printf '\nThe catalog browser requires jq.\n'
-        if ! command -v pkg >/dev/null 2>&1; then
-            printf 'Termux package manager was not found.\n'
-            return 1
-        fi
-        read -r -p 'Install jq now? [Y/n] ' answer || return 1
-        case "$answer" in n|N|no|NO) return 1 ;; esac
-        pkg install jq -y || return 1
-    fi
     if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
         printf 'Install curl or wget to download catalog entries.\n'
         return 1
     fi
     mkdir -p "$TERMH_CATALOG_DIR" "$TERMH_CATALOG_DIR/tmp"
+}
+
+termh_catalog_require_jq() {
+    if command -v jq >/dev/null 2>&1; then return 0; fi
+    printf '\nThe Google Fonts catalog requires jq.\n'
+    if ! command -v pkg >/dev/null 2>&1; then
+        printf 'Termux package manager was not found.\n'
+        return 1
+    fi
+    read -r -p 'Install jq now? [Y/n] ' answer || return 1
+    case "$answer" in n|N|no|NO) return 1 ;; esac
+    pkg install jq -y || return 1
 }
 
 termh_download_url() {
@@ -260,6 +262,12 @@ termh_install_google_font() {
     [ -n "$label" ] || label="$slug"
     filename="$(printf '%s' "$filename" | sed 's/ /%20/g; s/\[/%5B/g; s/\]/%5D/g')"
     url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/$filename"
+    if termh_install_font_url "$url" "$label" "Google Fonts"; then
+        return 0
+    fi
+
+    # Google stores manually hinted static files in a subdirectory for some families.
+    url="https://raw.githubusercontent.com/google/fonts/main/$folder/$slug/static/$filename"
     termh_install_font_url "$url" "$label" "Google Fonts"
 }
 
@@ -367,6 +375,10 @@ termh_fonts_menu() {
                 fi
                 ;;
             2)
+                if ! termh_catalog_require_jq; then
+                    pause
+                    continue
+                fi
                 if termh_catalog_build_fonts google "$list"; then
                     total="$(wc -l < "$list" | tr -d '[:space:]')"
                     termh_browse_file "Google Fonts families ($total)" "$list" google
