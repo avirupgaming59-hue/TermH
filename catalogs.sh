@@ -243,15 +243,30 @@ termh_catalog_build_designs() {
     local out="$1"
     termh_ensure_design_catalogs || return 1
     {
-        jq -r '.[] | select(.type == "file" and (.name | endswith(".flf")))
-            | ["xero:" + .name, (.name | sub("\\.flf$"; "") + " [Xero]")] | @tsv' \
-            "$TERMH_CATALOG_DIR/design-xero.json"
-        jq -r '.[] | select(.type == "file" and (.name | endswith(".flf")))
-            | ["phracker:" + .name, (.name | sub("\\.flf$"; "") + " [Phracker]")] | @tsv' \
-            "$TERMH_CATALOG_DIR/design-phracker.json"
-        jq -r '.[] | select(.type == "file" and (.name | endswith(".flf")))
-            | ["phm:" + .name, (.name | sub("\\.flf$"; "") + " [PhMajerus]")] | @tsv' \
-            "$TERMH_CATALOG_DIR/design-phm.json"
+        jq -r '
+            .[] | select(.type == "file" and (.name | endswith(".flf"))) as $design
+            | ["Neon Cyan", "Matrix Green", "Neon Magenta", "Ice Blue", "Amber Glow", "Monochrome"]
+            | to_entries[] as $theme
+            | ["xero:" + $design.name + "|" + (($theme.key + 1) | tostring),
+               (($design.name | sub("\\.flf$"; "")) + " [Xero] — " + $theme.value)]
+            | @tsv
+        ' "$TERMH_CATALOG_DIR/design-xero.json"
+        jq -r '
+            .[] | select(.type == "file" and (.name | endswith(".flf"))) as $design
+            | ["Neon Cyan", "Matrix Green", "Neon Magenta", "Ice Blue", "Amber Glow", "Monochrome"]
+            | to_entries[] as $theme
+            | ["phracker:" + $design.name + "|" + (($theme.key + 1) | tostring),
+               (($design.name | sub("\\.flf$"; "")) + " [Phracker] — " + $theme.value)]
+            | @tsv
+        ' "$TERMH_CATALOG_DIR/design-phracker.json"
+        jq -r '
+            .[] | select(.type == "file" and (.name | endswith(".flf"))) as $design
+            | ["Neon Cyan", "Matrix Green", "Neon Magenta", "Ice Blue", "Amber Glow", "Monochrome"]
+            | to_entries[] as $theme
+            | ["phm:" + $design.name + "|" + (($theme.key + 1) | tostring),
+               (($design.name | sub("\\.flf$"; "")) + " [PhMajerus] — " + $theme.value)]
+            | @tsv
+        ' "$TERMH_CATALOG_DIR/design-phm.json"
     } | sort -f -k2,2 > "$out"
     [ -s "$out" ]
 }
@@ -345,18 +360,20 @@ termh_ensure_figlet() {
 }
 
 termh_install_design() {
-    local id="$1" provider file url tmp target label palette
+    local id="$1" provider file url tmp target label palette encoded_file
     provider="$(printf '%s' "$id" | cut -d: -f1)"
-    file="$(printf '%s' "$id" | cut -d: -f2-)"
+    file="$(printf '%s' "$id" | cut -d: -f2 | cut -d'|' -f1)"
+    palette="$(printf '%s' "$id" | awk -F '|' '{print $2}')"
+    case "$palette" in 1|2|3|4|5|6) ;; *) printf 'Design palette ID বৈধ নয়।\n'; return 1 ;; esac
     case "$file" in
         ""|*/*|*..*|*[!A-Za-z0-9._\ -]*) printf 'Design ID বৈধ নয়।\n'; return 1 ;;
         *.flf) ;;
         *) printf 'Unsupported design file.\n'; return 1 ;;
     esac
     case "$provider" in
-        xero) url="https://raw.githubusercontent.com/xero/figlet-fonts/main/$file" ;;
-        phracker) url="https://raw.githubusercontent.com/phracker/figlet-fonts/master/$file" ;;
-        phm) url="https://raw.githubusercontent.com/PhMajerus/FIGfonts/main/fonts/$file" ;;
+        xero) ;;
+        phracker) ;;
+        phm) ;;
         *) printf 'এই design source অনুমোদিত নয়।\n'; return 1 ;;
     esac
     if ! termh_ensure_figlet; then printf 'FIGlet renderer ছাড়া external design ব্যবহার করা যাবে না।\n'; return 1; fi
@@ -374,8 +391,6 @@ termh_install_design() {
     if ! head -n 1 "$tmp" | grep -q '^flf2a'; then
         rm -f "$tmp"; printf 'ডাউনলোড করা ফাইলটি FIGlet font নয়।\n'; return 1
     fi
-    read -r -p 'Banner colour [1 Cyan, 2 Green, 3 Magenta, 4 Blue, 5 Amber, 6 Mono]: ' palette || palette=1
-    case "$palette" in 1|2|3|4|5|6) ;; *) palette=1 ;; esac
     mkdir -p "$TERMH_DESIGN_DIR" "$CONFIG_DIR"
     target="$TERMH_DESIGN_DIR/current.flf"
     if ! cp "$tmp" "$target.new" || ! mv "$target.new" "$target"; then
@@ -386,7 +401,7 @@ termh_install_design() {
     printf '%s\n' "$id" > "$CONFIG_DIR/design-id"
     printf '%s\n' "$label" > "$CONFIG_DIR/design-name"
     printf '%s\n' "$palette" > "$CONFIG_DIR/style"
-    printf '\nBanner design সক্রিয়: %s\n' "$label"
+    printf '\nBanner design সক্রিয়: %s — %s\n' "$label" "$(style_name "$palette")"
     termh_render_banner "$(read_value "$CONFIG_DIR/name")" "$(style_code "$palette")" || :
 }
 
